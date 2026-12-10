@@ -1,0 +1,1100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script>if (/[?&]embed(\b|=|&|$)/.test(location.search)) document.documentElement.classList.add('embed');</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D Pawn</title>
+<meta name="claude:search" content="A 3D chess pawn viewer that turns slowly on a plain background. Pick the camera angle, colour, material and lighting from a small toolbar, and export the pawn as a looping video or a still image. Like a product turntable or a 3D model viewer.">
+
+<style>
+  html, body { margin: 0; }
+  /* Embed mode (?embed): just the pawn on a see-through background, no controls, page scrolling left alone */
+  html.embed { color-scheme: normal !important; }
+  html.embed, html.embed body, html.embed #stage { background: transparent !important; }
+  html.embed #grain, html.embed .dock, html.embed .fly, html.embed .tip, html.embed .toast { display: none !important; }
+  html.embed canvas { pointer-events: none; touch-action: auto; cursor: default; }
+  html.embed.drag canvas { pointer-events: auto; touch-action: none; cursor: grab; }
+  /* Apple iOS 26 UI kit look: SF type, system colors, glass segmented controls that unfold on hover */
+  :root {
+    --bg: #F2F2F7; --label: #000; --label2: rgba(60,60,67,.6); --tint: #0088FF;
+    /* Liquid Glass: a thin tinted pane that blurs what's behind it, a bright rim on top, a soft lift underneath */
+    --track: rgba(255,255,255,.3); --rim: rgba(255,255,255,.75); --rim-lo: rgba(0,0,0,.06); --lift: 0 6px 20px rgba(0,0,0,.08);
+    --thumb: rgba(255,255,255,.85); --thumb-shadow: inset 0 1px 0 #FFF, 0 2px 6px rgba(0,0,0,.1);
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro", system-ui, "Helvetica Neue", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    --bg: #000; --label: #FFF; --label2: rgba(235,235,245,.6); --tint: #0091FF;
+    --track: rgba(255,255,255,.07); --rim: rgba(255,255,255,.22); --rim-lo: rgba(0,0,0,.3); --lift: 0 6px 20px rgba(0,0,0,.3);
+    --thumb: rgba(255,255,255,.2); --thumb-shadow: inset 0 1px 0 rgba(255,255,255,.35), inset 0 0 0 .5px rgba(255,255,255,.12); color-scheme: dark } }
+  :root[data-theme="dark"] {
+    --bg: #000; --label: #FFF; --label2: rgba(235,235,245,.6); --tint: #0091FF;
+    --track: rgba(255,255,255,.07); --rim: rgba(255,255,255,.22); --rim-lo: rgba(0,0,0,.3); --lift: 0 6px 20px rgba(0,0,0,.3);
+    --thumb: rgba(255,255,255,.2); --thumb-shadow: inset 0 1px 0 rgba(255,255,255,.35), inset 0 0 0 .5px rgba(255,255,255,.12); color-scheme: dark }
+  html, body { height: 100%; }
+  body { background: var(--bg); color: var(--label); overflow: hidden; font-family: var(--font); -webkit-font-smoothing: antialiased; }
+  #stage { position: fixed; inset: 0; background: var(--bg); transition: background .3s cubic-bezier(.65,0,.35,1); }
+  /* Dark stages switch the controls to the dark appearance, whatever the page theme */
+  body.dark-stage .bar { --label: #FFF; --label2: rgba(235,235,245,.6);
+    --track: rgba(255,255,255,.07); --rim: rgba(255,255,255,.22); --rim-lo: rgba(0,0,0,.3); --lift: 0 6px 20px rgba(0,0,0,.3);
+    --thumb: rgba(255,255,255,.2); --thumb-shadow: inset 0 1px 0 rgba(255,255,255,.35), inset 0 0 0 .5px rgba(255,255,255,.12); }
+  /* Film grain over the canvas (the haze is part of the stage background, behind the pawn) */
+  #stage { overflow: hidden; }
+  #stage canvas { position: relative; }
+  #grain { position: fixed; inset: 0; pointer-events: none; transition: opacity .3s; }
+  #grain { mix-blend-mode: overlay; opacity: 0; background-size: 160px; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  /* Controls: a black vertical dock in the top-left, one icon per setting. Hovering an icon (or tapping it,
+     or focusing it from the keyboard) opens that setting's options in a small panel beside it; nothing morphs.
+     Minimize folds the dock into a small circle. The original button groups stay in the page, hidden, as the source of truth. */
+  .controls { display: none; }
+  .dock, .fly {
+    position: fixed; z-index: 5;
+    background: rgba(14,14,14,.92); color: #F2F2F2;
+    -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.07), 0 10px 30px rgba(0,0,0,.22);
+    font: 500 14px/1 var(--font); letter-spacing: -.15px;
+  }
+  .dock { top: calc(16px + env(safe-area-inset-top, 0px)); left: max(16px, env(safe-area-inset-left, 0px)); border-radius: 20px; }
+  /* On dark stages a black dock would vanish, so it lifts to a dark gray with a brighter edge */
+  body.dark-stage .dock, body.dark-stage .fly { background: rgba(40,40,42,.8); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12), 0 10px 30px rgba(0,0,0,.35); }
+  .dock-in { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px; animation: dock-in .2s ease both; }
+  @keyframes dock-in { from { opacity: 0; } }
+  .ib {
+    width: 32px; height: 32px; border: 0; border-radius: 50%; display: grid; place-items: center; flex: none;
+    background: transparent; color: rgba(255,255,255,.72); cursor: pointer; transition: background .15s, color .15s;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .ib:hover, .ib.on { background: rgba(255,255,255,.1); color: #FFF; }
+  .sep { width: 18px; height: 1px; background: rgba(255,255,255,.12); margin: 3px 0; flex: none; }
+  /* The options panel: fades in beside the icon; moving to another icon glides it there */
+  .fly {
+    border-radius: 16px; padding: 6px; min-width: 176px; display: flex; flex-direction: column;
+    opacity: 0; visibility: hidden; transform: translateX(-4px);
+    transition: opacity .16s ease, transform .16s ease, visibility 0s linear .16s, top .22s cubic-bezier(.32,.72,0,1);
+  }
+  .fly.on { opacity: 1; visibility: visible; transform: none; transition: opacity .16s ease, transform .16s ease, visibility 0s, top .22s cubic-bezier(.32,.72,0,1); }
+  .fly.jump { transition: opacity .16s ease, transform .16s ease, visibility 0s; }   /* first open: appear in place, no glide */
+  .fly-h { padding: 6px 10px 8px; font-size: 12px; color: rgba(235,235,245,.5); }
+  .row {
+    display: flex; align-items: center; gap: 10px; width: 100%; height: 30px; padding: 0 10px; flex: none; box-sizing: border-box;
+    border: 0; border-radius: 9px; background: transparent; color: rgba(242,242,242,.8); font: inherit; text-align: left; cursor: pointer;
+    transition: background .15s; -webkit-tap-highlight-color: transparent;
+  }
+  .row:hover { background: rgba(255,255,255,.08); }
+  .row[aria-pressed="true"] { color: #FFF; }
+  .row .ck { margin-left: auto; padding-left: 16px; display: grid; }
+  .pick-color { position: relative; }
+  .pick-color .swatch { width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(255,255,255,.25); flex: none; }
+  .pick-color input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+  .pick-color:has(input:focus-visible) { outline: 2px solid var(--tint); outline-offset: -2px; }
+  .ib:focus-visible, .row:focus-visible { outline: 2px solid var(--tint); outline-offset: -2px; }
+  .tip {
+    position: fixed; z-index: 6; pointer-events: none; white-space: nowrap;
+    background: #FFF; color: #111; font: 500 12px/1 var(--font); padding: 6px 8px; border-radius: 8px;
+    box-shadow: 0 0 0 1px rgba(0,0,0,.08), 0 4px 12px rgba(0,0,0,.12);
+    opacity: 0; transform: translate(-2px, -50%); transition: opacity .15s, transform .15s;
+  }
+  .tip.on { opacity: 1; transform: translate(0, -50%); }
+  .fly-rule { height: 1px; background: rgba(255,255,255,.08); margin: 4px 6px; flex: none; }
+  .row .ratio { margin-left: -4px; font-variant-numeric: tabular-nums; color: rgba(235,235,245,.45); }   /* sits right after the name */
+  .row .hint { margin-left: auto; padding-left: 16px; font-size: 12px; color: rgba(235,235,245,.45); }
+  .row .hint + .ck { padding-left: 8px; }
+  .row .dl { opacity: .7; }
+  /* While a file renders: the canvas shows the frames at their own shape, and nothing can be changed mid-render */
+  body.exporting #stage canvas { object-fit: contain; pointer-events: none; }
+  body.exporting .dock { pointer-events: none; opacity: .5; transition: opacity .2s; }
+  .toast {
+    position: fixed; z-index: 7; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); transform: translate(-50%, 6px);
+    background: rgba(14,14,14,.92); color: #F2F2F2; font: 500 13px/1 var(--font); letter-spacing: -.1px; padding: 10px 14px; border-radius: 999px;
+    -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.1), 0 10px 30px rgba(0,0,0,.22); font-variant-numeric: tabular-nums;
+    opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s;
+  }
+  .toast.on { opacity: 1; transform: translate(-50%, 0); }
+  @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .dock-in { animation: none; } .fly, .fly.on, .tip, .ib, .row { transition: none; } }
+</style>
+</head>
+<body>
+
+<div id="stage"></div>
+<div id="grain"></div>
+<div class="bar">
+  <div class="controls">
+    <div class="seg" role="group" aria-label="Angle" id="views">
+      <button data-view="float" aria-pressed="true">Float</button>
+      <button data-view="front" aria-pressed="false">Front</button>
+      <button data-view="low" aria-pressed="false">Low</button>
+      <button data-view="top" aria-pressed="false">Top</button>
+      <button data-view="swing" aria-pressed="false">Swing</button>
+      <button data-view="spin" aria-pressed="false">Spin</button>
+    </div>
+    <div class="seg" role="group" aria-label="Speed" id="speeds">
+      <button data-speed="0.25" data-ratio="¼×" aria-pressed="false">Very slow</button>
+      <button data-speed="0.5" data-ratio="½×" aria-pressed="false">Slow</button>
+      <button data-speed="0.75" data-ratio="¾×" aria-pressed="false">Relaxed</button>
+      <button data-speed="1" data-ratio="1×" aria-pressed="true">Normal</button>
+      <button data-speed="1.5" data-ratio="1½×" aria-pressed="false">Quick</button>
+      <button data-speed="2" data-ratio="2×" aria-pressed="false">Fast</button>
+      <button data-speed="3" data-ratio="3×" aria-pressed="false">Very fast</button>
+    </div>
+    <div class="seg" role="group" aria-label="Piece color">
+      <button id="c-white" aria-pressed="true">White</button>
+      <button id="c-black" aria-pressed="false">Black</button>
+      <button id="c-custom" aria-pressed="false">Custom</button>
+    </div>
+    <div class="seg" role="group" aria-label="Material" id="patterns">
+      <button data-pattern="plain" aria-pressed="true">Plain</button>
+      <button data-pattern="leaf" aria-pressed="false">Leaf</button>
+      <button data-pattern="marble" aria-pressed="false">Marble</button>
+      <button data-pattern="wood" aria-pressed="false">Wood</button>
+      <button data-pattern="stone" aria-pressed="false">Stone</button>
+      <button data-pattern="foam" aria-pressed="false">Foam</button>
+      <button data-pattern="leather" aria-pressed="false">Leather</button>
+      <button data-pattern="moss" aria-pressed="false">Moss</button>
+      <button data-pattern="cork" aria-pressed="false">Cork</button>
+      <button data-pattern="fur" aria-pressed="false">Fur</button>
+      <button data-pattern="glow" aria-pressed="false">Glow</button>
+      <button data-pattern="prism" aria-pressed="false">Prism</button>
+    </div>
+    <div class="seg" role="group" aria-label="Lighting" id="lights">
+      <button data-light="studio" aria-pressed="true">Studio</button>
+      <button data-light="soft" aria-pressed="false">Soft</button>
+      <button data-light="spotlight" aria-pressed="false">Spotlight</button>
+      <button data-light="noir" aria-pressed="false">Noir</button>
+      <button data-light="sweep" aria-pressed="false">Sweep</button>
+      <button data-light="haze" aria-pressed="false">Haze</button>
+      <button data-light="ember" aria-pressed="false">Ember</button>
+      <button data-light="dusk" aria-pressed="false">Dusk</button>
+      <button data-light="sage" aria-pressed="false">Sage</button>
+      <button data-light="amber" aria-pressed="false">Amber</button>
+    </div>
+    <div class="seg" role="group" aria-label="Download" id="save">
+      <button data-shape="screen" aria-pressed="true">Screen</button>
+      <button data-shape="square" data-ratio="1:1" aria-pressed="false">Square</button>
+      <button data-shape="landscape" data-ratio="16:9" aria-pressed="false">Landscape</button>
+      <button data-shape="land32" data-ratio="3:2" aria-pressed="false">Landscape</button>
+      <button data-shape="portrait" data-ratio="9:16" aria-pressed="false">Portrait</button>
+      <button data-shape="port34" data-ratio="3:4" aria-pressed="false">Portrait</button>
+      <button data-save="mp4" data-sep data-hint="Loop">MP4</button>
+      <button data-save="gif" data-hint="Loop">GIF</button>
+      <button data-save="png" data-hint="Still">PNG</button>
+      <button data-save="jpg" data-hint="Still">JPG</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/environments/RoomEnvironment.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/SVGLoader.js"></script>
+<script>
+// Link options. ?embed shows just the pawn, transparent, no controls (black and turning at the Float angle unless told otherwise):
+//   look=white|black|<hex, e.g. 3A7BD5>  material=plain|leaf|marble|wood|stone|foam|leather|moss|cork|fur|glow|prism
+//   light=<lighting preset, for how it's lit>  angle=float|front|low|top|swing|spin  spin=<seconds per turn>  drag (lets people turn it)
+//   follow (the pawn leans toward the mouse; follow=0.5 for half as much, follow=2 for double. Works in the full viewer too.)
+const Q = new URLSearchParams(location.search), EMBED = Q.has('embed');
+if (EMBED) document.documentElement.classList.add('embed');
+if (EMBED && Q.has('drag')) document.documentElement.classList.add('drag');
+// Profile taken straight from pawn.svg (450 × 671.574, axis at x = 225).
+// Each segment is turned separately so the corners stay crisp.
+const H = 671.574, S = H;              // normalise height to 1
+const P = (r, y) => new THREE.Vector2(r / S, (H - y) / S);
+const segs = [];
+// Head: circle centre (225,150) r150, from the top to 120° where it meets the collar
+{ const pts = []; for (let i = 0; i <= 64; i++) { const t = (i / 64) * (2 * Math.PI / 3); pts.push(P(150 * Math.sin(t), 150 - 150 * Math.cos(t))); } segs.push(pts); }
+segs.push([P(129.93, 225), P(150, 225)]);          // collar top
+segs.push([P(150, 225), P(150, 300)]);             // collar edge
+segs.push([P(150, 300), P(81.104, 300)]);          // collar underside
+{ // body: cubic from (306.104,300) to (410.522,487.266)
+  const a = [81.104, 300], b = [86.996, 389.676], c = [109.127, 455.472], d = [185.522, 487.266], pts = [];
+  for (let i = 0; i <= 48; i++) { const t = i / 48, u = 1 - t;
+    const k = [u*u*u, 3*u*u*t, 3*u*t*t, t*t*t];
+    pts.push(P(k[0]*a[0]+k[1]*b[0]+k[2]*c[0]+k[3]*d[0], k[0]*a[1]+k[1]*b[1]+k[2]*c[1]+k[3]*d[1])); }
+  segs.push(pts); }
+segs.push([P(185.522, 487.266), P(188, 487.266)]);
+segs.push([P(188, 487.266), P(188, 521.574)]);
+segs.push([P(188, 521.574), P(225, 521.574)]);
+segs.push([P(225, 521.574), P(225, 671.574)]);
+// (the flat underside is its own disc further down, so the logo can be engraved into it)
+
+const stage = document.getElementById('stage');
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new THREE.RoomEnvironment(), 0.04).texture;
+
+const camera = new THREE.PerspectiveCamera(30, 1, 0.01, 50);
+camera.position.set(0.4, 0.75, 3.3);
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0.45, 0);
+controls.enableDamping = true;
+controls.enablePan = false;
+controls.minDistance = 1.4; controls.maxDistance = 6;
+if (EMBED) { controls.enableZoom = false; controls.enabled = Q.has('drag'); }   // never hijack the host page's scroll
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const looks = {
+  white: { color: 0xF2EFEA, roughness: 0.32, env: 0.5 },
+  black: { color: 0x050505, roughness: 0.22, env: 0.18 },
+  custom: { color: 0xC0392B, roughness: 0.3, env: 0.45 },    // colour picker; .color is replaced by the pick
+};
+const mat = new THREE.MeshPhysicalMaterial({ color: looks.white.color, roughness: looks.white.roughness, envMapIntensity: looks.white.env, metalness: 0, side: THREE.DoubleSide });
+
+// Materials are painted in the shader from the piece's own 3D position, so the
+// pattern wraps the whole pawn with no seams and turns with it.
+// Each has a White and a Black version: A = base, B = darkest mark, C = mid tone (or glow / tip colour).
+// coat = clear lacquer on top · shell = grown as fur/moss strands (see the shells further down)
+const patterns = {
+  plain:   { id: 0 },
+  leaf:    { id: 1, white: { A: 0xD9BF94, B: 0x1E140C, C: 0x9A6A35, rough: 0.62 },   // dried spotted leaf
+                    black: { A: 0x4E3A28, B: 0x070504, C: 0x241810, rough: 0.55 } },  // scorched
+  marble:  { id: 2, white: { A: 0xEEECE7, B: 0x7E8184, C: 0xCFCBC3, rough: 0.14 },   // Carrara
+                    black: { A: 0x0B0B0C, B: 0xD9D6CF, C: 0x1C1C1E, rough: 0.12 } },  // Nero Marquina
+  wood:    { id: 3, white: { A: 0xE3C690, B: 0x8A5A2B, C: 0xC09252, rough: 0.42 },   // boxwood
+                    black: { A: 0x1C1411, B: 0x030202, C: 0x0D0907, rough: 0.35 } },  // ebony
+  // From the materials reference (floating shapes on black)
+  stone:   { id: 4, white: { A: 0xA9BDB6, B: 0x66756F, C: 0xD0D9D2, rough: 0.92 },   // weathered sea-green plaster
+                    black: { A: 0x2E3533, B: 0x121615, C: 0x48524F, rough: 0.9 } },
+  foam:    { id: 5, white: { A: 0x7656DE, B: 0x3F2696, C: 0x9C84F2, rough: 0.78 },   // purple pebbled foam
+                    black: { A: 0x241A40, B: 0x0C0818, C: 0x3A2D66, rough: 0.75 } },
+  leather: { id: 6, white: { A: 0xC6883C, B: 0x7D4A1A, C: 0xDDA256, rough: 0.68 },   // tan suede
+                    black: { A: 0x0B0B0B, B: 0x000000, C: 0x1A1A1A, rough: 0.3, coat: 0.7 } },  // glossy black puffer
+  moss:    { id: 7, white: { A: 0x5C8A22, B: 0x1C3308, C: 0xA6C94A, rough: 1 }, shell: true,
+                    black: { A: 0x2A4212, B: 0x0A1404, C: 0x4E6E24, rough: 1 } },
+  cork:    { id: 8, white: { A: 0xA67C52, B: 0x4E321A, C: 0xC9A273, rough: 0.95 },   // cork board
+                    black: { A: 0x2B221A, B: 0x0C0806, C: 0x433528, rough: 0.92 } },  // charred cork
+  fur:     { id: 9, white: { A: 0xA3A3A3, B: 0x262626, C: 0xFF6A1A, rough: 1 }, shell: true,   // grey fur, orange tips
+                    black: { A: 0x3C3C3C, B: 0x0A0A0A, C: 0xFF5A10, rough: 1 } },
+  glow:    { id: 10, white: { A: 0x5A1A04, B: 0x1A0500, C: 0xFF5A0A, rough: 0.06, coat: 1 },   // lit amber glass
+                     black: { A: 0x220800, B: 0x0A0200, C: 0xFF4A08, rough: 0.06, coat: 1 } },
+  prism:   { id: 11, white: { A: 0x7F8C99, B: 0x1A1E24, C: 0xFFFFFF, rough: 0.04, coat: 1 },   // iridescent glass
+                     black: { A: 0x050608, B: 0x000000, C: 0xFFFFFF, rough: 0.04, coat: 1 } },
+};
+
+const solidMeshes = [];
+const lin = h => new THREE.Color(h).convertSRGBToLinear();
+const U = { uPattern: { value: 0 }, uA: { value: lin(0) }, uB: { value: lin(0) }, uC: { value: lin(0) } };
+mat.onBeforeCompile = (sh) => {
+  Object.assign(sh.uniforms, U);
+  sh.vertexShader = 'varying vec3 vObj;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vObj = position;');
+  sh.fragmentShader = `
+varying vec3 vObj;
+uniform float uPattern; uniform vec3 uA, uB, uC;
+float hash3(vec3 p){ p = fract(p*0.3183099 + 0.1); p *= 17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+float vnoise(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
+  return mix(mix(mix(hash3(i), hash3(i+vec3(1,0,0)), f.x), mix(hash3(i+vec3(0,1,0)), hash3(i+vec3(1,1,0)), f.x), f.y),
+             mix(mix(hash3(i+vec3(0,0,1)), hash3(i+vec3(1,0,1)), f.x), mix(hash3(i+vec3(0,1,1)), hash3(i+vec3(1,1,1)), f.x), f.y), f.z); }
+float fbm(vec3 p){ float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++){ v += a*vnoise(p); p *= 2.03; a *= 0.5; } return v; }
+// distance to the nearest random point in a 3D grid (cork granules, foam pebbles)
+vec2 cells(vec3 p){ vec3 i = floor(p), f = fract(p); float d = 8.0, id = 0.0;
+  for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
+    vec3 g = vec3(float(x), float(y), float(z)), o = vec3(hash3(i+g), hash3(i+g+19.1), hash3(i+g+47.3));
+    vec3 r = g + o - f; float dd = dot(r, r); if (dd < d) { d = dd; id = hash3(i+g+3.7); } }
+  return vec2(sqrt(d), id); }
+` + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+  float hgt = 0.0, bumpK = 0.0;                  // surface relief for this pattern (used by the bump step below)
+  if (uPattern > 0.5) {
+    vec3 p = vObj, col;
+    if (uPattern < 1.5) {            // leaf: fine vertical fibres, warm mottling, dark clustered spots
+      float fib = vnoise(vec3(p.x*120.0, p.y*3.0, p.z*120.0))*0.6 + vnoise(vec3(p.x*260.0, p.y*6.0, p.z*260.0))*0.4;
+      col = mix(uA, uC, smoothstep(0.35, 0.8, fbm(p*3.5))*0.55);
+      col *= 0.82 + 0.3*fib;
+      float s = fbm(vec3(p.x*11.0, p.y*6.0, p.z*11.0) + 3.7) + (fib - 0.5)*0.18;
+      col = mix(col, uC*0.7, smoothstep(0.50, 0.56, s)*0.5);
+      col = mix(col, uB, smoothstep(0.56, 0.63, s)*0.92);
+    } else if (uPattern < 2.5) {     // marble: soft clouding with two sets of wandering veins
+      float vein1 = 1.0 - abs(sin(p.y*5.0 + p.x*3.0 - p.z*2.0 + fbm(p*3.0 + 1.3)*7.0));
+      float vein2 = 1.0 - abs(sin(p.y*9.0 - p.z*5.0 + p.x*2.0 + fbm(p*6.0)*9.0));
+      col = mix(uA, uC, fbm(p*5.0)*0.6);
+      col = mix(col, uB, clamp(pow(vein1, 18.0) + 0.45*pow(vein2, 30.0), 0.0, 1.0));
+    } else if (uPattern < 3.5) {     // wood: growth rings from an off-centre log, plus fine grain
+      float r = length(p.xz - vec2(0.9, 0.35))*34.0 + fbm(p*vec3(4.0, 1.2, 4.0))*3.0;
+      float ring = pow(fract(r), 3.0);
+      float grain = vnoise(vec3(p.x*200.0, p.y*8.0, p.z*200.0));
+      col = mix(uA, uC, ring*0.75 + grain*0.15);
+      col = mix(col, uB, pow(ring, 6.0)*0.5);
+    } else if (uPattern < 4.5) {     // stone: chalky mottling, darker weathering, pits
+      float m = fbm(p*4.0), w = fbm(p*14.0 + 5.0);
+      float pits = smoothstep(0.62, 0.75, vnoise(p*90.0)) * smoothstep(0.4, 0.6, w);
+      col = mix(uA, uC, smoothstep(0.3, 0.75, m)*0.7);
+      col = mix(col, uB, smoothstep(0.55, 0.8, w)*0.45 + pits*0.5);
+      hgt = m*0.6 + fbm(p*40.0)*0.4 - pits*0.6; bumpK = 0.035;
+    } else if (uPattern < 5.5) {     // foam: tight pebbled skin
+      vec2 c = cells(p*70.0);
+      float peb = 1.0 - smoothstep(0.0, 0.85, c.x);
+      col = mix(uB, uA, 0.55 + 0.45*peb) * (0.92 + 0.16*c.y);
+      col = mix(col, uC, smoothstep(0.55, 0.8, fbm(p*3.0))*0.35);
+      hgt = peb + fbm(p*160.0)*0.25; bumpK = 0.012;
+    } else if (uPattern < 6.5) {     // leather: wrinkles and pores
+      float wr = 1.0 - abs(fbm(p*vec3(14.0, 22.0, 14.0))*2.0 - 1.0);
+      float pores = vnoise(p*260.0);
+      col = mix(uA, uC, smoothstep(0.3, 0.8, fbm(p*3.0))*0.5);
+      col = mix(col, uB, smoothstep(0.75, 0.95, wr)*0.35);
+      col *= 0.94 + 0.12*pores;
+      hgt = -pow(wr, 4.0) + pores*0.15; bumpK = 0.02;
+    } else if (uPattern < 7.5) {     // moss: the ground under the strands
+      col = mix(uB, uA, fbm(p*20.0)*0.6) * 0.55;
+      hgt = fbm(p*60.0); bumpK = 0.03;
+    } else if (uPattern < 8.5) {     // cork: packed granules of mixed tone, dark gaps
+      vec2 c = cells(p*55.0), c2 = cells(p*120.0 + 3.1);
+      float gran = smoothstep(0.75, 0.25, c.x), gap = smoothstep(0.55, 0.85, c2.x);
+      col = mix(uA, uC, c.y*0.7) * (0.85 + 0.25*c2.y);
+      col = mix(col, uB, gap*0.6 + (1.0-gran)*0.35);
+      hgt = gran*0.7 - gap*0.5; bumpK = 0.018;
+    } else if (uPattern < 9.5) {     // fur: the skin under the strands
+      col = mix(uB, uA, 0.45 + 0.3*fbm(p*40.0));
+    } else if (uPattern < 10.5) {    // glow glass: dark amber body with faint inner streaks (the light is added below)
+      col = mix(uB, uA, fbm(p*6.0)*0.8);
+      hgt = fbm(p*50.0)*0.2; bumpK = 0.004;
+    } else {                         // prism glass: dark clear body (the colour comes from the film below)
+      col = uA;
+      hgt = fbm(p*70.0)*0.15; bumpK = 0.003;
+    }
+    #ifdef USE_MAP
+      col *= texelColor.rgb;   // keep the engraving's shading in the grooves
+    #endif
+    diffuseColor.rgb = col;
+  }`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+  if (bumpK > 0.0) {                             // bump the normal from the pattern's relief (screen-space derivatives)
+    vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition);
+    vec3 bx = cross(sy, normal), by = cross(normal, sx);   // (not r1/r2: three.js defines those as macros)
+    float det = dot(sx, bx);
+    vec2 dh = vec2(dFdx(hgt), dFdy(hgt)) * bumpK;
+    normal = normalize(abs(det) * normal - sign(det) * (dh.x * bx + dh.y * by));
+  }`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  if (uPattern > 9.5) {                          // glass: light caught at the edges
+    float ndv = clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), rim = pow(1.0 - ndv, 2.2);
+    if (uPattern < 10.5) totalEmissiveRadiance += uC * (rim * 2.6 + 0.08 + 0.25 * smoothstep(0.55, 0.8, fbm(vObj*9.0)));
+    else {   // thin-film rainbow that shifts with the viewing angle
+      vec3 film = 0.5 + 0.5 * cos(6.2831 * (vec3(0.0, 0.33, 0.67) + (1.0 - ndv) * 1.4 + fbm(vObj*2.5) * 0.7));
+      totalEmissiveRadiance += film * (rim * 1.5 + 0.05);
+    }
+  }`);
+};
+const pawn = new THREE.Group();
+for (const pts of segs) {
+  const geo = new THREE.LatheGeometry(pts, 128);
+  const m = new THREE.Mesh(geo, mat);
+  m.castShadow = m.receiveShadow = true;
+  pawn.add(m); solidMeshes.push(m);
+  // The engraving texture only lives on the base disc: park the turned sides' UVs on a flat white corner
+  const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.01, 0.01);
+}
+
+// Fur and moss: 24 see-through shells of the pawn stacked just above its surface. Each shell keeps
+// only the pixels where a strand reaches that height, so together they read as real strands
+// (thinning toward the tips, drooping a little for fur). They share the material's colours.
+const SHELLS = 24, uLen = { value: 0.05 };
+const shells = [];
+for (let s = 1; s <= SHELLS; s++) {
+  const h = s / SHELLS;
+  const sm = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, side: THREE.DoubleSide });
+  sm.onBeforeCompile = (sh) => {
+    mat.onBeforeCompile(sh);
+    sh.uniforms.uShell = { value: h }; sh.uniforms.uLen = uLen;
+    sh.vertexShader = 'uniform float uShell, uLen; uniform float uPattern;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+      `#include <begin_vertex>
+  transformed -= normal * uShell * uLen;   // the lathe normals point inward (it renders double-sided), so grow against them
+  if (uPattern > 8.5) transformed.y -= uShell * uShell * uLen * 0.45;   // fur droops`);
+    sh.fragmentShader = 'uniform float uShell, uLen;\n' + sh.fragmentShader.replace('#include <alphamap_fragment>', `
+  {
+    bool fur = uPattern > 8.5;
+    float freq = fur ? 170.0 : 150.0;
+    vec2 cc = cells(vObj * freq);                // scattered strands, no grid rows
+    float r = cc.x, sid = cc.y;
+    float clump = fur ? 0.55 + 0.45 * vnoise(vObj * 18.0) : 0.35 + 0.65 * smoothstep(0.25, 0.75, fbm(vObj * 45.0));
+    float len = clump * (0.55 + 0.45 * fract(sid * 7.31));
+    if (uShell > len || r > 0.6 * (1.0 - uShell / max(len, 0.001)) + 0.08) discard;
+    float t = uShell / max(len, 0.001);
+    vec3 c = mix(uB, uA, smoothstep(0.0, fur ? 0.6 : 0.9, t)) * (0.8 + 0.4 * fract(sid * 13.7));
+    if (fur) c = mix(c, uC, smoothstep(0.4, 0.56, fbm(vObj * 3.0 + 4.0)) * smoothstep(0.4, 1.0, t));   // orange-tipped patches
+    else c = mix(c, uC, smoothstep(0.5, 0.75, vnoise(vObj * 30.0)) * t * 0.8);       // sunlit moss tips
+    diffuseColor.rgb = c * mix(fur ? 0.6 : 0.3, 1.0, uShell);                                   // darker deep in the pile
+  }
+  #include <alphamap_fragment>`);
+  };
+  for (const m of solidMeshes.filter((m) => m.geometry.type === "LatheGeometry")) {   // not the flat underside or logo
+    const sMesh = new THREE.Mesh(m.geometry, sm);
+    sMesh.receiveShadow = true; sMesh.visible = false;
+    pawn.add(sMesh); shells.push(sMesh);
+  }
+}
+
+// Engraving on the underside: the Pawn Chess Club roundel from pawn.svg, cut into the base
+// like the debossed box in the reference: a ring groove with the lettering and pawn sunk inside it.
+const LOGO = 'M349.824 624.623C390.571 624.623 419.879 647.975 424.169 687.53H391.761C388.664 665.846 374.367 651.072 349.824 651.072C320.276 651.072 299.069 673.709 299.069 711.12C299.069 749.96 320.038 773.551 349.109 773.551C373.891 773.551 390.332 757.586 393.668 735.425H424.883C420.833 774.027 392.953 800 348.156 800C298.593 800 266.901 767.832 266.901 711.12C266.901 657.506 302.644 624.623 349.824 624.623ZM518.442 748.769C518.442 764.972 525.59 776.648 539.648 776.648C554.422 776.648 564.907 765.686 564.907 748.53V679.429H593.978V795.711H565.145V790.945C565.145 787.37 565.622 783.32 566.336 779.746C560.38 790.945 550.134 800 530.832 800C507.48 800 489.133 784.035 489.133 753.296V679.429H518.442V748.769ZM645.35 684.671C645.35 688.721 644.874 692.295 644.397 696.108C651.784 683.955 663.46 675.615 681.331 675.615C709.448 675.615 733.992 699.206 733.992 738.046C733.992 777.124 711.832 800 681.808 800C662.268 800 650.592 791.183 644.397 779.746C645.112 784.273 645.35 787.132 645.35 790.945V795.711H616.28V628.911H645.35V684.671ZM467.903 795.711H438.832V628.911H467.903V795.711ZM673.944 698.729C656.312 698.729 643.682 714.694 643.682 738.046C643.682 761.16 656.312 777.125 673.944 777.125C691.816 777.125 704.444 761.159 704.444 738.046C704.444 714.694 691.816 698.729 673.944 698.729ZM266.768 410.167C307.515 410.167 336.824 433.519 341.113 473.074H308.707C305.609 451.39 291.312 436.616 266.768 436.616C237.221 436.616 216.014 459.254 216.014 496.664C216.014 535.504 236.983 559.094 266.054 559.095C290.835 559.095 307.277 543.13 310.613 520.97H341.828C337.777 559.571 309.898 585.544 265.101 585.544C215.538 585.544 183.846 553.375 183.846 496.664C183.846 443.05 219.588 410.167 266.768 410.167ZM536.131 461.16C571.635 461.16 592.127 485.942 592.127 523.828V530.262H507.536C507.775 548.61 519.451 562.67 537.084 562.67C549.713 562.669 559.959 555.52 561.865 543.367H591.412C589.029 567.195 568.537 585.544 537.084 585.544C502.294 585.544 477.751 563.145 477.751 522.875C477.752 486.18 502.294 461.16 536.131 461.16ZM651.89 461.16C683.105 461.16 702.644 477.362 703.36 501.668H674.288C673.336 490.23 664.995 482.844 651.89 482.844C641.168 482.844 632.827 487.133 632.827 495.473C632.828 502.382 637.355 505.957 652.128 508.816L666.187 511.675C689.062 516.203 704.074 526.688 704.074 547.18C704.074 569.341 684.773 585.544 654.75 585.544C621.866 585.544 601.612 568.387 599.706 541.223H629.252C629.968 555.043 638.546 563.86 654.034 563.86C667.14 563.86 675.48 557.665 675.48 548.848C675.48 540.985 668.808 537.411 656.418 535.028L642.359 532.168C618.054 527.402 604.233 515.965 604.233 496.664C604.233 476.41 623.296 461.16 651.89 461.16ZM763.883 461.16C795.098 461.16 814.638 477.362 815.353 501.668H786.283C785.329 490.23 776.989 482.844 763.883 482.844C753.161 482.844 744.821 487.133 744.821 495.473C744.821 502.383 749.348 505.957 764.122 508.816L778.181 511.675C801.056 516.203 816.068 526.688 816.068 547.18C816.068 569.341 796.766 585.544 766.743 585.544C733.859 585.544 713.606 568.387 711.7 541.223H741.247C741.961 555.043 750.539 563.859 766.028 563.86C779.133 563.86 787.474 557.665 787.474 548.848C787.474 540.985 780.801 537.411 768.411 535.028L754.352 532.168C730.047 527.402 716.227 515.965 716.227 496.664C716.227 476.41 735.289 461.16 763.883 461.16ZM407.863 396.586C430.52 396.586 448.888 414.953 448.888 437.612C448.888 445.085 446.888 452.091 443.397 458.126H448.888V478.64H430.182C431.804 503.326 437.924 521.396 459.144 530.027V540.173H469.4V581.201H346.324V540.173H356.58V530.027C377.801 521.396 383.921 503.326 385.543 478.64H366.836V458.126H372.327C368.836 452.091 366.836 445.085 366.836 437.612C366.836 414.953 385.205 396.586 407.863 396.586ZM535.892 482.844C520.165 482.844 508.965 494.042 507.297 509.293H562.341C561.865 493.566 551.619 482.844 535.892 482.844ZM414.944 246.704C450.449 246.704 464.747 265.766 464.747 298.411V366.799H437.821V362.033C437.821 358.221 438.296 354.647 439.012 350.834C432.816 362.271 420.902 371.089 400.886 371.089C380.632 371.089 360.855 357.745 360.855 334.869C360.855 308.658 381.109 299.603 406.129 296.267L422.808 294.122C432.34 292.693 435.676 289.356 435.676 283.638C435.676 275.536 429.004 268.388 416.613 268.388C403.031 268.388 394.453 276.013 393.261 288.166H363.237C365.144 263.861 384.921 246.704 414.944 246.704ZM297.266 200C332.056 200 358.267 214.774 358.267 250.04C358.267 286.259 330.864 300.079 297.266 300.079H258.426V366.799H227.21V200H297.266ZM523.912 329.389C524.865 333.677 525.818 338.443 526.532 343.923C527.724 338.443 528.678 333.677 529.868 329.389L548.932 250.516H587.534L606.835 329.389C607.788 333.916 608.98 338.443 609.694 344.401C610.886 338.443 611.839 333.916 613.03 329.389L633.999 250.516H661.879L627.565 366.799H591.584L571.33 287.451C570.616 283.876 569.424 278.872 568.71 272.915C567.994 278.872 566.804 283.638 565.612 287.451L545.596 366.799H508.184L472.68 250.516H502.705L523.912 329.389ZM735.871 246.704C761.606 246.704 776.856 264.813 776.856 293.407V366.799H747.786V297.697C747.786 280.54 739.446 269.818 725.863 269.818C711.566 269.818 701.082 282.446 701.082 298.649V366.799H672.011V250.516H701.082V255.759C701.082 259.095 700.844 262.669 700.129 267.196C706.562 255.52 717.523 246.704 735.871 246.704ZM436.629 309.134C434.008 311.517 429.956 312.947 422.808 314.138L413.277 316.045C399.695 318.427 390.403 323.193 390.403 333.677C390.403 343.923 398.504 349.643 408.75 349.643C424.238 349.643 436.629 338.205 436.629 321.763V309.134ZM258.426 273.63H297.266C317.282 273.63 326.098 264.575 326.098 250.04C326.098 235.505 317.758 226.449 297.266 226.449H258.426V273.63Z';
+function engraving(groove, blur) {
+  const N = 1024, c = document.createElement('canvas'); c.width = c.height = N;
+  const g = c.getContext('2d');
+  g.fillStyle = '#FFF'; g.fillRect(0, 0, N, N);
+  g.filter = `blur(${blur}px)`;              // soft edges = a bevelled cut instead of a cliff
+  g.fillStyle = g.strokeStyle = groove;
+  g.lineWidth = 9;
+  g.beginPath(); g.arc(N / 2, N / 2, N * 0.43, 0, Math.PI * 2); g.stroke();   // ring groove
+  g.save(); g.translate(N / 2, N / 2); g.scale(0.72, 0.72); g.translate(-500, -500);
+  g.fill(new Path2D(LOGO), 'nonzero');
+  g.restore();
+  const t = new THREE.CanvasTexture(c);
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+}
+// The logo is cut into the base as real geometry: the flat underside has logo-shaped holes,
+// and behind each hole sits a shallow pocket (walls + floor). Light and shadow then fall into
+// the cuts for real, like the debossed box in the reference. The pocket floors are a touch
+// darker (light doesn't reach the bottom of a cut as easily) using this shade map.
+const engraveShade = engraving('#9A9A9A', 0);
+engraveShade.encoding = THREE.sRGBEncoding;
+{ // a small swatch in the corner for the pocket walls
+  const c = engraveShade.image, g = c.getContext('2d');
+  g.filter = 'none'; g.fillStyle = '#7A7A7A'; g.fillRect(c.width - 16, 0, 16, 16);
+  engraveShade.needsUpdate = true;
+}
+const recessMat = new THREE.MeshStandardMaterial({ side: THREE.BackSide, map: engraveShade, metalness: 0 });
+// Same leaf / marble / wood painting, plus a lift for dark pieces: on black, a cut reads as a
+// lighter, matte gray against the glossy surface (like laser-engraved black metal), so the
+// floor and walls of the cut are pulled toward gray instead of staying near-black.
+const uLift = { value: 0 };
+recessMat.onBeforeCompile = (sh) => {
+  mat.onBeforeCompile(sh);
+  sh.uniforms.uLift = uLift;
+  sh.fragmentShader = 'uniform float uLift;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>',
+    '#include <emissivemap_fragment>\n  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2), uLift);');
+};
+{
+  const R = 225 / S, D = 0.007;                    // base radius, depth of the cut
+  const k = 1.44 * R / 1000;                       // logo units → base units (same size as before)
+  const svg = new THREE.SVGLoader().parse(`<svg xmlns="http://www.w3.org/2000/svg"><path d="${LOGO}"/></svg>`);
+  const toBase = pts => pts.map(p => new THREE.Vector2((p.x - 500) * k, -(p.y - 500) * k));
+  const glyphs = [];                               // { outer, holes } in base units
+  for (const path of svg.paths) for (const sh of THREE.SVGLoader.createShapes(path)) {
+    const e = sh.extractPoints(8);
+    glyphs.push({ outer: toBase(e.shape), holes: e.holes.map(toBase) });
+  }
+  const circle = (r, n = 160) => Array.from({ length: n }, (_, i) => new THREE.Vector2(Math.cos(i / n * 2 * Math.PI) * r, Math.sin(i / n * 2 * Math.PI) * r));
+  const shape = (outer, holes = []) => { const s = new THREE.Shape(outer); s.holes = holes.map(h => new THREE.Path(h)); return s; };
+  const r0 = 0.85 * R, r1 = 0.875 * R;             // ring groove
+
+  // Surface: outside the ring, inside the ring (minus the glyphs), and the islands inside letters (e, a, P…)
+  const surface = [shape(circle(R), [circle(r1)]), shape(circle(r0), glyphs.map(g => g.outer))];
+  for (const g of glyphs) for (const h of g.holes) surface.push(shape(h));
+  const surfGeo = new THREE.ShapeGeometry(surface, 1);
+  const uv = surfGeo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.01, 0.01);
+  surfGeo.rotateX(Math.PI / 2);                    // face down, reading correctly from below
+
+  // Pockets: the glyphs and the ring, extruded into the piece and seen from the inside
+  const UVG = {
+    generateTopUV: (geo, v, a, b, c) => [a, b, c].map(i => new THREE.Vector2(v[i * 3] / (2 * R) + 0.5, v[i * 3 + 1] / (2 * R) + 0.5)),
+    generateSideWallUV: () => [0, 1, 2, 3].map(() => new THREE.Vector2(0.995, 0.995)),
+  };
+  const pockets = glyphs.map(g => shape(g.outer, g.holes)).concat(shape(circle(r1), [circle(r0)]));
+  const pocketGeo = new THREE.ExtrudeGeometry(pockets, { depth: D, bevelEnabled: false, curveSegments: 8, UVGenerator: UVG });
+  pocketGeo.translate(0, 0, -D);
+  pocketGeo.rotateX(Math.PI / 2);                  // pockets now run up into the pawn
+
+  const add = (geo, m, list, order) => { const x = new THREE.Mesh(geo, m); x.castShadow = x.receiveShadow = true; if (order) x.renderOrder = order; pawn.add(x); list.push(x); };
+  add(surfGeo, mat, solidMeshes);
+  add(pocketGeo, recessMat, solidMeshes);
+}
+
+// Float rig: tilt (outer) → flip (Base view) → spin about the piece's own axis → pawn centred on its middle
+pawn.position.y = -0.5;
+const spin = new THREE.Group(); spin.add(pawn);
+const flip = new THREE.Group(); flip.add(spin);
+const tilt = new THREE.Group(); tilt.add(flip);
+tilt.position.y = 0.5;
+tilt.rotation.set(0.1, 0, -0.38);
+// Follow rig: leans the whole piece toward the mouse, pivoting on the pawn's middle (y = 0.5)
+const aim = new THREE.Group(); aim.position.y = 0.5;
+const aimOff = new THREE.Group(); aimOff.position.y = -0.5;
+aim.add(aimOff); aimOff.add(tilt);
+scene.add(aim);
+
+// Dramatic setup: one hard key from high on the side, a rim light from behind
+// to trace the silhouette, and very little fill so the shadow side goes dark.
+const sun = new THREE.DirectionalLight(0xffffff, 2.6);
+sun.position.set(3, 3.5, 0.8);
+const rim = new THREE.DirectionalLight(0xffffff, 1.8);
+rim.position.set(-2.5, 2, -3);
+scene.add(rim);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -1, right: 1, top: 1, bottom: -1, near: 0.5, far: 10 });
+sun.shadow.radius = 3;
+sun.shadow.bias = -0.0003;                         // clean shadows down into the shallow cuts
+sun.shadow.normalBias = 0.0015;
+scene.add(sun);
+
+
+// Lighting presets: stage background + key / rim lights + how much room reflection the piece picks up
+const lights = {
+  studio:    { bg: 'var(--bg)', dark: false, key: [2.6, 3, 3.5, 0.8], rim: [1.8, -2.5, 2, -3], env: 1, exposure: 1 },
+  soft:      { bg: '#FFFFFF', dark: false, key: [1.2, 1.5, 3, 3], rim: [0.6, -2.5, 2, -3], env: 1.6, exposure: 1.05 },
+  spotlight: { bg: 'radial-gradient(circle at 50% 42%, #3C3C3C 0, #121212 45%, #000 80%)', dark: true,
+               key: [3.2, 0.6, 4, 1.2], rim: [1.6, -2.5, 2, -3], env: 0.35, exposure: 1 },
+  // Noir: pure black, one hard light from above and a strong back rim that traces the silhouette
+  noir:      { bg: '#000', dark: true, key: [3.6, 1.2, 4.5, 0.3], rim: [3.2, -2, 1.2, -3.5], env: 0.12, exposure: 0.9 },
+  // Sweep (leaf ref): black wall meeting a pale warm floor at a soft horizon, warm key from front-left, faint floor shadow
+  sweep:     { bg: 'radial-gradient(ellipse 16% 2.6% at 50% 86%, rgba(40,34,28,.45), rgba(40,34,28,0)), ' +
+                   'linear-gradient(to bottom, #040404 0%, #0A0908 56%, #2E2B27 64%, #9C978D 72%, #C9C4BA 84%, #D3CFC6 100%)',
+               dark: false, key: [3.0, -1.6, 3.2, 2.6], keyColor: 0xFFE2C2, rim: [1.4, 2, 1.6, -3], env: 0.3, exposure: 1, grain: true },
+  // Haze (pencils ref): black top easing through a cold teal-gray to a pale misty floor, all behind the pawn so it stays sharp
+  haze:      { bg: 'linear-gradient(to bottom, #000 0%, #040606 24%, #18211F 46%, #5E6762 64%, #B9BBB5 84%, #D4D4CF 100%)',
+               haze: 'linear-gradient(to bottom, rgba(212,212,207,0) 58%, rgba(212,212,207,.55) 76%, rgba(212,212,207,.95) 94%)',
+               dark: false, key: [3.0, 0.5, 4.5, 1.6], keyColor: 0xFFEEDD, rim: [1.2, -2.5, 2, -3], env: 0.4, exposure: 1, grain: true },
+  // Ember: Haze in red, black top easing through deep oxblood to a glowing red mist floor; lit like Sweep (soft key from front-left, red rim from behind)
+  ember:     { bg: "linear-gradient(to bottom, #000 0%, #070101 24%, #2A0306 46%, #780A12 64%, #B5161F 84%, #C42630 100%)",
+               haze: "linear-gradient(to bottom, rgba(196,38,48,0) 58%, rgba(196,38,48,.55) 76%, rgba(204,52,60,.95) 94%)",
+               dark: true, key: [3.0, -1.6, 3.2, 2.6], keyColor: 0xFFD6C8, rim: [1.6, 2, 1.6, -3], rimColor: 0xFF3A3A, env: 0.3, exposure: 1, grain: 0.14 },
+  // Dusk (thistle ref): slate blue sky easing to warm sand, the piece backlit and dark with a warm edge
+  dusk:      { bg: "linear-gradient(to bottom, #5F6E76 0%, #87908E 34%, #B9B3A2 68%, #D6CCB4 100%)",
+               dark: false, key: [0.15, 1.5, 2, 3], keyColor: 0xFFE6C8, rim: [3.2, 1.8, 2.4, -3], rimColor: 0xFFD2A4, env: 0.12, exposure: 0.95, grain: true },
+  // Sage (dried sunflower ref): pale sage-khaki backdrop, warm soft daylight that models the shape
+  sage:      { bg: "radial-gradient(ellipse 85% 75% at 50% 38%, #E3E1CF 0%, #D7D5BF 55%, #C5C3AB 100%)",
+               dark: false, key: [2.0, 2.5, 3, 2.5], keyColor: 0xFFF0D6, rim: [0.8, -2.5, 2, -3], env: 0.85, exposure: 1 },
+  // Amber (dark sunflower ref): burnt sienna dark, one warm raking light from the upper right, deep shadows
+  amber:     { bg: "radial-gradient(ellipse 85% 75% at 55% 42%, #6C2B14 0%, #4F1E0E 50%, #2C0F07 100%)",
+               dark: true, key: [1.3, 2.8, 3.2, -0.4], keyColor: 0xFF9036, rim: [0.4, -2.5, 1, -3], rimColor: 0xFF7A40, env: 0.05, exposure: 0.85, grain: 0.12 },
+};
+const grain = document.getElementById('grain');
+const grainTile = document.createElement('canvas');
+{ // film grain tile (also drawn into exports)
+  const c = grainTile; c.width = c.height = 160;
+  const g = c.getContext('2d'), d = g.createImageData(160, 160);
+  for (let i = 0; i < d.data.length; i += 4) { const v = Math.random() * 255; d.data[i] = d.data[i+1] = d.data[i+2] = v; d.data[i+3] = 255; }
+  g.putImageData(d, 0, 0);
+  grain.style.backgroundImage = `url(${c.toDataURL()})`;
+}
+let look = 'white', light = 'studio', pattern = 'plain', custom = '#C0392B';
+let lastProgramKey = '';
+function apply() {
+  looks.custom.color = custom;
+  const L = looks[look], S = lights[light], Pt = patterns[pattern];
+  mat.color.set(L.color);
+  mat.roughness = L.roughness;
+  U.uPattern.value = Pt.id || 0;
+  let coat = 0;
+  if (Pt.id) {
+    // Custom colour: the white version of the material recoloured in the pick, keeping only its light and dark
+    const v = Pt[look === 'black' ? 'black' : 'white'];
+    U.uA.value = lin(v.A); U.uB.value = lin(v.B); U.uC.value = lin(v.C);
+    if (look === 'custom') {
+      const t = lin(custom), lum = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b, ref = Math.max(lum(U.uA.value), 0.001);
+      const tone = (c) => t.clone().multiplyScalar(Math.min(lum(c) / ref, 1.6));
+      U.uB.value = tone(U.uB.value);
+      if (Pt.id < 9) U.uC.value = tone(U.uC.value);       // fur tips and glass light keep their own colour
+      U.uA.value = t.clone();
+    }
+    mat.roughness = v.rough; coat = v.coat || 0;
+  }
+  mat.clearcoat = coat; mat.clearcoatRoughness = 0.06;
+  if (String(coat > 0) !== lastProgramKey) { lastProgramKey = String(coat > 0); mat.needsUpdate = true; }   // switch the coat layer on/off
+  uLen.value = pattern === "fur" ? 0.04 : 0.016;
+  for (const s of shells) s.visible = !!Pt.shell;
+  for (const b of document.querySelectorAll('#patterns button')) b.setAttribute('aria-pressed', b.dataset.pattern === pattern);
+  mat.envMapIntensity = L.env * S.env * (Pt.id >= 10 ? 2.5 : 1);   // glass mirrors the room more
+  recessMat.color.copy(mat.color); recessMat.roughness = mat.roughness; recessMat.envMapIntensity = mat.envMapIntensity;
+  uLift.value = look === 'black' ? 0.75 : 0;
+  if (look === 'black') { recessMat.roughness = 0.6; recessMat.envMapIntensity = Math.max(0.5, mat.envMapIntensity); }   // matte, lit cut
+  sun.intensity = S.key[0]; sun.position.set(S.key[1], S.key[2], S.key[3]);
+  rim.intensity = S.rim[0]; rim.position.set(S.rim[1], S.rim[2], S.rim[3]);
+  renderer.toneMappingExposure = S.exposure;
+  sun.color.set(S.keyColor || 0xFFFFFF);
+  rim.color.set(S.rimColor || 0xFFFFFF);
+  stage.style.background = S.haze ? S.haze + ", " + S.bg : S.bg;   // mist layered over the backdrop, never over the piece
+  grain.style.opacity = S.grain === true ? 0.08 : (S.grain || 0);   // a number sets heavier grain
+  document.body.classList.toggle('dark-stage', S.dark);
+  document.getElementById('c-white').setAttribute('aria-pressed', look === 'white');
+  document.getElementById('c-black').setAttribute('aria-pressed', look === 'black');
+  document.getElementById('c-custom').setAttribute('aria-pressed', look === 'custom');
+  document.getElementById('c-custom').dataset.color = custom;
+  for (const b of document.querySelectorAll('#lights button')) b.setAttribute('aria-pressed', b.dataset.light === light);
+  if (!EMBED) try { localStorage.setItem('pawn.settings', JSON.stringify({ look, light, pattern, custom })); } catch (e) {}
+}
+try { const s = JSON.parse(localStorage.getItem('pawn.settings'));
+  if (s && looks[s.look]) look = s.look; if (s && lights[s.light]) light = s.light; if (s && patterns[s.pattern]) pattern = s.pattern;
+  if (s && /^#[0-9a-f]{6}$/i.test(s.custom)) custom = s.custom; } catch (e) {}
+if (EMBED) {
+  const lk = (Q.get('look') || 'black').replace(/^#/, '');
+  if (lk === 'white' || lk === 'black') look = lk;
+  else if (/^[0-9a-f]{6}$/i.test(lk)) { look = 'custom'; custom = '#' + lk; }
+  else look = 'black';
+  pattern = patterns[Q.get('material')] ? Q.get('material') : 'plain';
+  light = lights[Q.get('light')] ? Q.get('light') : 'studio';
+}
+for (const b of document.querySelectorAll('#patterns button')) b.onclick = () => { pattern = b.dataset.pattern; apply(); };
+document.getElementById('c-white').onclick = () => { look = 'white'; apply(); };
+document.getElementById('c-black').onclick = () => { look = 'black'; apply(); };
+document.getElementById('c-custom').onclick = () => { look = 'custom'; apply(); };
+window.setCustomColor = (hex) => { custom = hex; look = 'custom'; apply(); };   // used by the dock's colour picker
+for (const b of document.querySelectorAll('#lights button')) b.onclick = () => { light = b.dataset.light; apply(); };
+apply();
+
+// Export: renders the scene at a fixed size, frame by frame, off the live loop, so videos loop seamlessly and no
+// frame drops. Each frame is the stage background (painted from the lighting's CSS gradients) + the 3D render + the grain.
+const MB_URL = 'https://cdn.jsdelivr.net/npm/mediabunny@1.61.5/dist/bundles/mediabunny.min.mjs';
+const GIFENC_URL = 'https://cdn.jsdelivr.net/npm/gifenc@1.0.3/dist/gifenc.esm.js';
+const SHAPES = { screen: 0, square: 1, landscape: 16 / 9, land32: 3 / 2, portrait: 9 / 16, port34: 3 / 4 };
+let shape = 'screen', exporting = false;
+try { const s = localStorage.getItem('pawn.shape'); if (s in SHAPES) shape = s; } catch (e) {}
+function exportSize(long) {
+  const a = SHAPES[shape] || stage.clientWidth / stage.clientHeight;
+  const w = a >= 1 ? long : long * a, h = a >= 1 ? long / a : long;
+  return [Math.round(w / 2) * 2, Math.round(h / 2) * 2];          // even sizes for the video encoder
+}
+// --- background: the few CSS gradient forms the lighting presets use ---
+const splitTop = (s) => { const out = []; let d = 0, cur = '';
+  for (const ch of s) { if (ch === '(') d++; if (ch === ')') d--; if (ch === ',' && !d) { out.push(cur.trim()); cur = ''; } else cur += ch; }
+  if (cur.trim()) out.push(cur.trim()); return out; };
+const cssColor = (c) => c.startsWith('var(') ? (getComputedStyle(document.documentElement).getPropertyValue(c.slice(4, -1).trim()).trim() || '#FFF') : c;
+function addStops(g, list) {
+  let last = 0;
+  list.forEach((s, i) => {
+    const m = s.match(/^(.*\S)\s+(-?[\d.]+)(%?)$/);
+    let pos = m ? (m[3] ? parseFloat(m[2]) / 100 : 0) : i / Math.max(1, list.length - 1);
+    pos = Math.min(1, Math.max(last, pos)); last = pos;
+    g.addColorStop(pos, cssColor(m ? m[1] : s));
+  });
+}
+function paintLayer(x, layer, W, H) {
+  let m;
+  if ((m = layer.match(/^linear-gradient\(([\s\S]*)\)$/))) {        // every preset runs top to bottom
+    const parts = splitTop(m[1]); if (/^to |deg$/.test(parts[0])) parts.shift();
+    const g = x.createLinearGradient(0, 0, 0, H); addStops(g, parts); x.fillStyle = g; x.fillRect(0, 0, W, H);
+  } else if ((m = layer.match(/^radial-gradient\(([\s\S]*)\)$/))) {
+    const parts = splitTop(m[1]), head = parts.shift();
+    const at = head.match(/at\s+([\d.]+)%\s+([\d.]+)%/), cx = at ? at[1] / 100 * W : W / 2, cy = at ? at[2] / 100 * H : H / 2;
+    const sz = head.match(/ellipse\s+([\d.]+)%\s+([\d.]+)%/);
+    const rx = sz ? sz[1] / 100 * W : Math.hypot(Math.max(cx, W - cx), Math.max(cy, H - cy));   // circle: farthest corner
+    const ry = sz ? sz[2] / 100 * H : rx;
+    x.save(); x.translate(cx, cy); x.scale(1, ry / rx);
+    const g = x.createRadialGradient(0, 0, 0, 0, 0, rx); addStops(g, parts); x.fillStyle = g;
+    x.fillRect(-cx, -cy * rx / ry, W, H * rx / ry); x.restore();
+  } else { x.fillStyle = cssColor(layer); x.fillRect(0, 0, W, H); }
+}
+function compose(x, W, H) {
+  const S = lights[light];
+  for (const layer of splitTop(S.haze ? S.haze + ', ' + S.bg : S.bg).reverse()) paintLayer(x, layer, W, H);
+  x.drawImage(renderer.domElement, 0, 0, W, H);
+  const go = S.grain === true ? 0.08 : (S.grain || 0);
+  if (go) {                                                          // the same grain tile, scaled as it looks on screen
+    const p = x.createPattern(grainTile, 'repeat'), k = Math.max(W, H) / Math.max(stage.clientWidth, stage.clientHeight);
+    p.setTransform(new DOMMatrix().scale(k));
+    x.save(); x.globalAlpha = go; x.globalCompositeOperation = 'overlay'; x.fillStyle = p; x.fillRect(0, 0, W, H); x.restore();
+  }
+}
+// --- rendering at the export size, with the live pose put back afterwards ---
+async function atSize(W, H, fn) {
+  if (move) { camera.position.copy(move.to); controls.target.copy(move.toT); move = null; }
+  controls.update();
+  const keep = { spin: spin.rotation.y, tiltY: tilt.rotation.y, tiltX: tilt.rotation.x, tiltZ: tilt.rotation.z, y: tilt.position.y, flip: flip.rotation.x };
+  const pr = renderer.getPixelRatio();
+  exporting = true; document.body.classList.add('exporting');
+  renderer.setPixelRatio(1); renderer.setSize(W, H, false);
+  // Same framing as on screen; a tall export widens the view so a square of what you see still fits across
+  const a = W / H, vL = camera.fov * Math.PI / 180;
+  camera.aspect = a; camera.fov = a < 1 ? Math.min(55, Math.max(camera.fov, 2 * Math.atan(Math.tan(vL / 2) / a) * 180 / Math.PI)) : camera.fov;
+  camera.updateProjectionMatrix();
+  try { return await fn(keep); }
+  finally {
+    spin.rotation.y = keep.spin; tilt.rotation.set(keep.tiltX, keep.tiltY, keep.tiltZ); tilt.position.y = keep.y; flip.rotation.x = keep.flip;
+    renderer.setPixelRatio(pr); resize(); exporting = false; document.body.classList.remove('exporting'); clock.getDelta();
+  }
+}
+// One seamless loop: a full turn on its own axis in 10 s (Swing: two turntable turns in 4.8 s), sways in whole cycles.
+// The Speed setting stretches or shortens the loop, so a slow export is a longer file of the same slow motion.
+const loopSecs = () => (ANGLES[angle].table ? 4.8 : 10) / speed;
+function poseAt(u, keep) {
+  const A = ANGLES[angle], T = 2 * Math.PI;
+  aim.rotation.set(0, 0, 0);                                  // exports ignore the mouse
+  flip.rotation.x = A.flip;
+  if (A.table) { spin.rotation.y = nearest(keep.spin, Math.PI); tilt.rotation.y = keep.tiltY + T * 2 * u; }
+  else { tilt.rotation.y = 0; spin.rotation.y = keep.spin + T * u; }
+  tilt.position.y = 0.5 + 0.035 * A.sway * Math.sin(T * 2 * u);
+  tilt.rotation.z = A.lean[1] + 0.07 * A.sway * Math.sin(T * u);
+  tilt.rotation.x = A.lean[0] + 0.06 * A.sway * Math.sin(T * u + 1);
+}
+const breathe = () => new Promise((r) => setTimeout(r));              // let the progress paint between frames
+async function makeVideo(progress) {
+  if (typeof VideoEncoder === 'undefined') throw new Error('This browser can’t make MP4s. Try Chrome or Safari.');
+  const MB = await import(MB_URL).catch(() => { throw new Error('The video maker couldn’t load. Check your connection.'); });
+  const [W, H] = exportSize(1920), fps = 30, n = Math.round(loopSecs() * fps), bitrate = 12e6;
+  if (!(await MB.canEncodeVideo('avc', { width: W, height: H, bitrate }))) throw new Error('This browser can’t make MP4s. Try Chrome or Safari.');
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+  const output = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new MB.BufferTarget() });
+  const source = new MB.CanvasSource(c, { codec: 'avc', bitrate, keyFrameInterval: 2 });
+  output.addVideoTrack(source, { frameRate: fps });
+  await output.start();
+  await atSize(W, H, async (keep) => {
+    for (let f = 0; f < n; f++) {
+      poseAt(f / n, keep); renderer.render(scene, camera); compose(x, W, H);
+      await source.add(f / fps, 1 / fps); progress((f + 1) / n); await breathe();
+    }
+  });
+  await output.finalize();
+  return new Blob([output.target.buffer], { type: 'video/mp4' });
+}
+async function makeGif(progress) {
+  const { GIFEncoder, quantize, applyPalette } = await import(GIFENC_URL).catch(() => { throw new Error('The GIF maker couldn’t load. Check your connection.'); });
+  const [W, H] = exportSize(640), fps = 20, n = Math.round(loopSecs() * fps);
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d', { willReadFrequently: true });
+  const enc = GIFEncoder();
+  await atSize(W, H, async (keep) => {
+    const grab = (u) => { poseAt(u, keep); renderer.render(scene, camera); compose(x, W, H); return x.getImageData(0, 0, W, H).data; };
+    // One palette for the whole loop, from frames across it, so colours don't flicker
+    const samples = 8, all = new Uint8ClampedArray(W * H * 4 * samples);
+    for (let i = 0; i < samples; i++) all.set(grab(i / samples), i * W * H * 4);
+    const palette = quantize(all, 255, { format: 'rgb565' }), clear = palette.length; palette.push([0, 0, 0]);
+    let prev = null;
+    for (let f = 0; f < n; f++) {
+      const index = applyPalette(grab(f / n), palette, 'rgb565'), opts = { delay: 1000 / fps, repeat: 0, dispose: 1 };
+      if (!prev) { prev = index.slice(); enc.writeFrame(index, W, H, { ...opts, palette }); }
+      else {                                                         // unchanged pixels stay see-through: much smaller file
+        const fr = new Uint8Array(index.length);
+        for (let p = 0; p < index.length; p++) { if (index[p] === prev[p]) fr[p] = clear; else { fr[p] = prev[p] = index[p]; } }
+        enc.writeFrame(fr, W, H, { ...opts, transparent: true, transparentIndex: clear });
+      }
+      progress((f + 1) / n); await breathe();
+    }
+  });
+  enc.finish();
+  return new Blob([enc.bytes()], { type: 'image/gif' });
+}
+async function makeStill(type) {
+  const [W, H] = exportSize(2400);
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+  await atSize(W, H, async () => { renderer.render(scene, camera); compose(x, W, H); });
+  return new Promise((res) => c.toBlob(res, type, 0.92));
+}
+// Saving: through the artifact's downloads permission in claude.ai, else a plain browser download
+let downloadsP = null;
+const downloads = () => downloadsP || (downloadsP = window.claude?.use ? window.claude.use('downloads').catch(() => null) : Promise.resolve(null));
+async function offer(blob, filename) {
+  const dl = await downloads();
+  if (dl) {
+    try { await dl.save({ filename, data: blob }); return 'Saved'; }
+    catch (e) {
+      if (e?.code === 'declined') return 'Not saved';
+      if (e?.code === 'rate_limited') throw new Error('Another save is still open. Try again in a moment.');
+      if (e?.code === 'host_unavailable') throw new Error('This app can’t save files. Open the page in a browser to save it.');
+      if (e?.code === 'too_large') throw new Error('That file is too big to save here. Try GIF or a still.');
+      throw new Error('Saving isn’t available here.');
+    }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  return 'Saved';
+}
+const toast = document.createElement('div'); toast.className = 'toast'; toast.setAttribute('role', 'status'); document.body.append(toast);
+let toastT = 0;
+function say(text, hold) {
+  clearTimeout(toastT); toast.textContent = text; toast.classList.add('on');
+  if (!hold) toastT = setTimeout(() => toast.classList.remove('on'), 2600);
+}
+const stamp = () => { const d = new Date(), p = (v) => String(v).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`; };
+const FORMATS = {
+  mp4: { name: 'MP4', make: makeVideo },
+  gif: { name: 'GIF', make: makeGif },
+  png: { name: 'PNG', make: () => makeStill('image/png') },
+  jpg: { name: 'JPG', make: () => makeStill('image/jpeg') },
+};
+async function save(kind) {
+  if (exporting) return;
+  const F = FORMATS[kind];
+  downloads();                                                       // start asking for the save permission early
+  say(`Making ${F.name}…`, true);
+  try {
+    const blob = await F.make((p) => say(`Making ${F.name} · ${Math.round(p * 100)}%`, true));
+    say(await offer(blob, `pawn-${light}-${pattern}-${stamp()}.${kind}`));
+  } catch (e) { console.error(e); say(e?.message || 'Something went wrong.'); }
+}
+for (const b of document.querySelectorAll('#save [data-shape]')) b.onclick = () => {
+  shape = b.dataset.shape;
+  for (const x of document.querySelectorAll('#save [data-shape]')) x.setAttribute('aria-pressed', x === b);
+  try { localStorage.setItem('pawn.shape', shape); } catch (e) {}
+};
+for (const x of document.querySelectorAll('#save [data-shape]')) x.setAttribute('aria-pressed', x.dataset.shape === shape);
+for (const b of document.querySelectorAll('#save [data-save]')) b.onclick = () => save(b.dataset.save);
+
+// Dock: a vertical bar of icons. Hovering one opens its options in a panel beside it (tap on touch,
+// focus from the keyboard). Minimize folds it into a circle. Picks click the hidden original buttons.
+{
+  const I = (d) => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const ICON = {
+    views: I('<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/>'),
+    speeds: I('<path d="M4.5 18a9 9 0 1 1 15 0"/><path d="m12 13 4-5"/><circle cx="12" cy="13" r="1.3" fill="currentColor"/>'),
+    color: I('<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>'),
+    patterns: I('<path d="m12 2 9 5-9 5-9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/>'),
+    lights: I('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/>'),
+    save: I('<path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/>'),
+    min: I('<path d="M4 14h6v6"/><path d="M20 10h-6V4"/><path d="m14 10 7-7"/><path d="m3 21 7-7"/>'),
+    check: I('<path d="M20 6 9 17l-5-5"/>'),
+    open: I('<path d="M4 6h9M19 6h1M4 12h3M13 12h7M4 18h11M21 18h-1"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>'),
+  };
+  const GROUPS = [
+    { k: 'views', label: 'Angle', el: document.getElementById('views') },
+    { k: 'speeds', label: 'Speed', el: document.getElementById('speeds') },
+    { k: 'color', label: 'Color', el: document.querySelector('[aria-label="Piece color"]') },
+    { k: 'patterns', label: 'Material', el: document.getElementById('patterns') },
+    { k: 'lights', label: 'Lighting', el: document.getElementById('lights') },
+    { k: 'save', label: 'Download', el: document.getElementById('save') },
+  ];
+  const group = (k) => GROUPS.find(g => g.k === k);
+  const value = (g) => g.k === 'save' ? 'MP4, GIF, PNG or JPG' : g.el.querySelector('[aria-pressed="true"]')?.textContent || '';
+  const dock = document.createElement('nav'); dock.className = 'dock'; dock.setAttribute('aria-label', 'Pawn settings');
+  const fly = document.createElement('div'); fly.className = 'fly'; fly.setAttribute('role', 'group');
+  const tip = document.createElement('div'); tip.className = 'tip'; tip.setAttribute('aria-hidden', 'true');
+  document.body.append(dock, fly, tip);
+  let min = false, openK = null, closeT = 0;
+  try { min = localStorage.getItem('pawn.ui') === 'min'; } catch (e) {}
+
+  function bar() {
+    dock.innerHTML = min
+      ? `<div class="dock-in"><button class="ib" data-act="restore" aria-label="Show settings" data-tip="Show settings">${ICON.open}</button></div>`
+      : `<div class="dock-in">` + GROUPS.map(g => `<button class="ib" data-k="${g.k}" aria-label="${g.label}: ${value(g)}" aria-haspopup="true" aria-expanded="false">${ICON[g.k]}</button>`).join('') +
+        `<span class="sep"></span><button class="ib" data-act="min" aria-label="Minimize" data-tip="Minimize">${ICON.min}</button></div>`;
+    document.body.classList.toggle('ui-min', min);
+  }
+  // Options for one setting: a gray heading, then a row per choice with a ✓ on the current one
+  function options(g) {
+    return `<div class="fly-h">${g.label}</div>` + [...g.el.querySelectorAll('button')].map((b, i) => {
+      const on = b.getAttribute('aria-pressed') === 'true', ck = on ? `<span class="ck">${ICON.check}</span>` : '';
+      if (b.id === 'c-custom') {     // a transparent native colour input over the row opens the system picker
+        const c = b.dataset.color || '#C0392B';
+        return `<div class="row pick-color" aria-pressed="${on}"><span>Custom</span><span class="swatch" style="background:${c}"></span>${ck}<input type="color" value="${c}" aria-label="Custom colour"></div>`;
+      }
+      const rule = b.hasAttribute('data-sep') ? '<div class="fly-rule"></div>' : '';
+      if (b.dataset.save) return rule + `<button class="row" data-i="${i}"><span>${b.textContent}</span><span class="hint">${b.dataset.hint || ''}</span><span class="ck dl">${ICON.save}</span></button>`;
+      return rule + `<button class="row" data-i="${i}" aria-pressed="${on}"><span>${b.textContent}</span>${b.dataset.ratio ? `<span class="ratio">${b.dataset.ratio}</span>` : ''}${ck}</button>`;
+    }).join('');
+  }
+  function show(k, focus) {
+    clearTimeout(closeT);
+    const icon = dock.querySelector(`[data-k="${k}"]`); if (!icon) return;
+    const wasOpen = fly.classList.contains('on');
+    if (k !== openK) { fly.innerHTML = options(group(k)); fly.setAttribute('aria-label', group(k).label); }
+    for (const b of dock.querySelectorAll('[data-k]')) { b.classList.toggle('on', b === icon); b.setAttribute('aria-expanded', b === icon); }
+    const d = dock.getBoundingClientRect(), r = icon.getBoundingClientRect();
+    fly.classList.toggle('jump', !wasOpen);                    // first open appears in place; switching glides
+    fly.style.left = (d.right + 8) + 'px';
+    fly.style.top = Math.max(8, Math.min(r.top - 10, innerHeight - fly.offsetHeight - 8)) + 'px';   // its heading level with the icon
+    fly.classList.add('on'); openK = k; hideTip();
+    if (focus) (fly.querySelector('[aria-pressed="true"]') || fly.querySelector('.row'))?.focus({ preventScroll: true });
+  }
+  function hide(returnFocus) {
+    clearTimeout(closeT);
+    if (!openK) return;
+    if (returnFocus) dock.querySelector(`[data-k="${openK}"]`)?.focus({ preventScroll: true });
+    fly.classList.remove('on'); openK = null;
+    for (const b of dock.querySelectorAll('[data-k]')) { b.classList.remove('on'); b.setAttribute('aria-expanded', false); }
+  }
+  const picking = () => document.activeElement?.type === 'color';   // the system colour picker is open
+  const later = () => { clearTimeout(closeT); closeT = setTimeout(() => { if (!picking()) hide(); }, 280); };
+
+  // Mouse: hover opens, leaving both the icon and the panel closes after a short grace period
+  dock.addEventListener('pointerover', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    const b = e.target.closest('.ib'); if (!b) return;
+    if (b.dataset.k) show(b.dataset.k);
+    else { later(); tipFor(b); }
+  });
+  dock.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') { later(); hideTip(); } });
+  fly.addEventListener('pointerenter', () => clearTimeout(closeT));
+  fly.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') later(); });
+
+  dock.addEventListener('click', (e) => {
+    const b = e.target.closest('.ib'); if (!b) return;
+    const kb = e.detail === 0;
+    if (b.dataset.act === 'min' || b.dataset.act === 'restore') {
+      hide(); min = b.dataset.act === 'min';
+      try { localStorage.setItem('pawn.ui', min ? 'min' : ''); } catch (er) {}
+      bar(); hideTip(); dock.querySelector('.ib').focus({ preventScroll: true }); return;
+    }
+    // touch or keyboard: tap toggles; a mouse click on an open icon keeps it open
+    if (openK === b.dataset.k && e.pointerType !== 'mouse' && !kb) hide(); else show(b.dataset.k, kb);
+  });
+  fly.addEventListener('click', (e) => {
+    const r = e.target.closest('button.row'); if (!r) return;
+    const b = group(openK).el.querySelectorAll('button')[+r.dataset.i];
+    if (b.dataset.save) hide();
+    b.click();
+  });
+  fly.addEventListener('input', (e) => {
+    if (e.target.type !== 'color') return;
+    e.target.parentElement.querySelector('.swatch').style.background = e.target.value;
+    setCustomColor(e.target.value);
+  });
+  fly.addEventListener('change', (e) => { if (e.target.type === 'color') { e.target.blur(); refresh(); } });
+  document.addEventListener('pointerdown', (e) => { if (openK && !dock.contains(e.target) && !fly.contains(e.target)) hide(); });
+  // Keyboard: ↑↓ move through the options, ←/Esc go back to the icon
+  document.addEventListener('keydown', (e) => {
+    if (!openK) return;
+    if (e.key === 'Escape' || (e.key === 'ArrowLeft' && fly.contains(document.activeElement))) { e.preventDefault(); hide(true); return; }
+    if (e.key === 'ArrowRight' && dock.contains(document.activeElement)) { e.preventDefault(); show(openK, true); return; }
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && fly.contains(document.activeElement)) {
+      e.preventDefault();
+      const rows = [...fly.querySelectorAll('button.row, .pick-color input')], i = rows.indexOf(document.activeElement);
+      rows[(i + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length].focus();
+    }
+  });
+  let redrawing = false;
+  fly.addEventListener("focusout", (e) => { if (!redrawing && !fly.contains(e.relatedTarget) && !dock.contains(e.relatedTarget) && !picking()) hide(); });
+
+  // Redraw in place when a pick changes (keeps the panel open and focus on the same row)
+  function refresh() {
+    if (picking()) return;                                   // redrawn on change instead
+    const f = document.activeElement, i = fly.contains(f) ? f.dataset.i : null, k = openK;
+    bar();
+    if (k && !min) {
+      redrawing = true; fly.innerHTML = options(group(k)); redrawing = false;   // swapping rows drops focus; not a reason to close
+      dock.querySelector(`[data-k="${k}"]`).classList.add('on');
+      if (i != null) fly.querySelector(`[data-i="${i}"]`)?.focus({ preventScroll: true });
+    }
+  }
+  new MutationObserver(refresh).observe(document.querySelector('.controls'), { subtree: true, attributeFilter: ['aria-pressed'] });
+
+  // Tooltips for the minimize / show buttons (mouse only)
+  function hideTip() { tip.classList.remove('on'); }
+  function tipFor(b) {
+    const r = b.getBoundingClientRect();
+    tip.textContent = b.dataset.tip; tip.style.left = (r.right + 12) + 'px'; tip.style.top = (r.top + r.height / 2) + 'px';
+    tip.classList.add('on');
+  }
+  addEventListener('resize', () => { if (openK) show(openK); });
+
+  bar();
+}
+
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.fov = w < h ? 42 : 30;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+// Angles: each sets where the camera sits and how the piece holds itself.
+//   cam / ty: camera position and the height it looks at · lean: [x, z] tilt of the piece · flip: tip toward camera
+//   sway: how much it bobs and rocks (0–1) · spin: turn on its own axis (rad/s) · table: turntable turn about world up (rad/s)
+const ANGLES = {
+  float: { cam: [0.4, 0.75, 3.3],  ty: 0.45, lean: [0.1, -0.38], flip: 0,     sway: 1,   spin: 0.55, table: 0 },
+  front: { cam: [0, 0.5, 3.4],     ty: 0.45, lean: [0, 0],       flip: 0,     sway: 0.3, spin: 0.35, table: 0 },
+  low:   { cam: [0.45, -1.25, 2.3], ty: 0.55, lean: [0, 0],       flip: 0,     sway: 0.3, spin: 0.35, table: 0 },
+  top:   { cam: [0, 3.1, 1.25],    ty: 0.4,  lean: [0, 0],       flip: 0,     sway: 0.3, spin: 0.35, table: 0 },
+  // Swing: the turntable from the video, upright piece leaning 48° so the base and logo sweep past
+  swing: { cam: [0, 0.506, 3.3],   ty: 0.42, lean: [0, 0],       flip: 0.84,  sway: 0,   spin: 0,    table: 2 * Math.PI / 2.4 },
+  // Spin: the Swing turntable, but leaning only as far as Float does (about 22°)
+  spin:  { cam: [0, 0.6, 3.3],     ty: 0.45, lean: [0, 0],       flip: 0.39,  sway: 0,   spin: 0,    table: 2 * Math.PI / 2.4 },
+};
+let angle = 'float';
+// Speed: one multiplier on all the motion (turning, turntable, bob and sway). Remembered per visitor; the embed always plays at 1×.
+let speed = 1, motionT = 0;                                   // motionT: animation time, advancing at the chosen speed
+function setSpeed(v) {
+  speed = v;
+  for (const b of document.querySelectorAll('#speeds button')) b.setAttribute('aria-pressed', +b.dataset.speed === v);
+  if (!EMBED) try { localStorage.setItem('pawn.speed', String(v)); } catch (e) {}
+}
+for (const b of document.querySelectorAll('#speeds button')) b.onclick = () => setSpeed(+b.dataset.speed);
+if (!EMBED) try { const v = +localStorage.getItem('pawn.speed'); if (document.querySelector(`#speeds [data-speed="${v}"]`)) setSpeed(v); } catch (e) {}
+const cur = { leanX: 0.1, leanZ: -0.38, flip: 0, sway: 1, spin: 0.55, table: 0 };   // live values, eased toward the angle
+const nearest = (v, base) => base + Math.round((v - base) / (2 * Math.PI)) * 2 * Math.PI;   // closest equivalent turn
+let move = null;                                              // camera glide: { from, to, fromT, toT, t }
+function setAngle(name, instant) {
+  angle = name;
+  for (const x of document.querySelectorAll('#views button')) x.setAttribute('aria-pressed', x.dataset.view === name);
+  const A = ANGLES[name], to = new THREE.Vector3(...A.cam), toT = new THREE.Vector3(0, A.ty, 0);
+  if (instant) { camera.position.copy(to); controls.target.copy(toT); move = null; return; }
+  move = { from: camera.position.clone(), to, fromT: controls.target.clone(), toT, t: 0 };
+}
+for (const b of document.querySelectorAll('#views button')) b.onclick = () => setAngle(b.dataset.view, still);
+if (still) {   // Reduce Motion: hold the float pose, jump straight to each angle's pose
+  const pose = () => { const A = ANGLES[angle];
+    tilt.rotation.set(A.lean[0], 0, A.lean[1]); flip.rotation.x = A.flip; spin.rotation.y = A.table ? Math.PI : 0; };
+  for (const b of document.querySelectorAll('#views button')) b.addEventListener('click', pose);
+  pose();
+}
+if (EMBED) {
+  const name = ANGLES[Q.get('angle')] ? Q.get('angle') : 'float', A = ANGLES[name], secs = parseFloat(Q.get('spin'));
+  if (secs > 0) { if (A.table) A.table = 2 * Math.PI / secs; else A.spin = 2 * Math.PI / secs; }
+  setAngle(name, true);
+  Object.assign(cur, { leanX: A.lean[0], leanZ: A.lean[1], flip: A.flip, sway: A.sway, spin: A.spin, table: A.table });   // start there, no glide
+  if (still) { tilt.rotation.set(A.lean[0], 0, A.lean[1]); flip.rotation.x = A.flip; spin.rotation.y = A.table ? Math.PI : 0; }
+}
+// Follow the mouse (?follow): the pawn leans and turns a little toward the pointer, easing back to centre when it leaves.
+// Inside an iframe this page only hears the mouse while it is over the iframe, so the host page can send the position
+// with postMessage({ type: 'pawn-pointer', x, y, w, h }): x, y = pointer minus the iframe's centre, w, h = the host's window size.
+const FOLLOW = Q.has('follow') && !still ? Math.min(3, Math.max(0, parseFloat(Q.get('follow')) || 1)) : 0;
+const aimTo = { x: 0, y: 0 };
+if (FOLLOW) {
+  let hostW = 0, hostH = 0;                                   // the host page's window size, once it has told us
+  const clamp = (v) => Math.max(-1, Math.min(1, v || 0));
+  const point = (dx, dy, w, h) => { aimTo.x = clamp(dx / (w / 2)); aimTo.y = clamp(dy / (h / 2)); };
+  addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    point(e.clientX - innerWidth / 2, e.clientY - innerHeight / 2, hostW || innerWidth, hostH || innerHeight);
+  });
+  document.documentElement.addEventListener('mouseleave', () => { if (!hostW) aimTo.x = aimTo.y = 0; });
+  addEventListener('message', (e) => {
+    const d = e.data;
+    if (!d || d.type !== 'pawn-pointer' || typeof d.x !== 'number' || typeof d.y !== 'number') return;
+    hostW = +d.w > 0 ? +d.w : innerWidth; hostH = +d.h > 0 ? +d.h : innerHeight;
+    point(d.x, d.y, hostW, hostH);
+  });
+}
+const ease = (x) => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  if (exporting) return;                                     // an export is drawing frames of its own
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (move) {                                                 // glide the camera, then hand it back to the orbit controls
+    move.t = Math.min(1, move.t + dt / 1.1);
+    const e = ease(move.t);
+    camera.position.lerpVectors(move.from, move.to, e);
+    controls.target.lerpVectors(move.fromT, move.toT, e);
+    if (move.t === 1) move = null;
+  }
+  if (!still) {
+    motionT += dt * speed;
+    const t = motionT, A = ANGLES[angle], mdt = dt * speed;    // the easing between angles stays at real time
+    const k = 1 - Math.exp(-dt * 4);                         // smooth ease toward the chosen angle
+    for (const [key, v] of [['leanX', A.lean[0]], ['leanZ', A.lean[1]], ['flip', A.flip], ['sway', A.sway], ['spin', A.spin], ['table', A.table]])
+      cur[key] += (v - cur[key]) * k;
+    flip.rotation.x = cur.flip;
+    if (A.spin || A.table === 0) spin.rotation.y += cur.spin * mdt;                 // slow turn on its own axis
+    else spin.rotation.y += (nearest(spin.rotation.y, Math.PI) - spin.rotation.y) * k;   // turntable: hold the logo upright
+    if (A.table) tilt.rotation.y += cur.table * mdt;
+    else tilt.rotation.y += (nearest(tilt.rotation.y, 0) - tilt.rotation.y) * k;   // settle the turntable back to front
+    tilt.position.y = 0.5 + 0.035 * cur.sway * Math.sin(t * 0.9);          // gentle bob
+    tilt.rotation.z = cur.leanZ + 0.07 * cur.sway * Math.sin(t * 0.6);        // lean sways
+    tilt.rotation.x = cur.leanX + 0.06 * cur.sway * Math.sin(t * 0.45 + 1);
+  }
+  if (FOLLOW) {                                               // ease toward the pointer
+    const k = 1 - Math.exp(-dt * 4), x = aimTo.x, y = aimTo.y;
+    // Sideways: lean toward the cursor. Leaning against the angle's own lean (Float leans right) first cancels it,
+    // so the pawn really tips left when the cursor is on the left.
+    const against = Math.max(0, x < 0 ? -cur.leanZ : cur.leanZ);
+    const zTo = -x * FOLLOW * (x < 0 === cur.leanZ < 0 ? 0.6 + against : 0.4);
+    // Up and down: cursor above tips the top away so the base and its logo swing into view (short of a full flip);
+    // cursor below nods the head toward the viewer.
+    const xTo = (y < 0 ? 0.9 : 0.35) * y * FOLLOW;
+    aim.rotation.z += (zTo - aim.rotation.z) * k;
+    aim.rotation.x += (xTo - aim.rotation.x) * k;
+    aim.rotation.y += (x * 0.3 * FOLLOW - aim.rotation.y) * k;
+  }
+  controls.update();
+  renderer.render(scene, camera);
+});
+</script>
+
+</body>
+</html>

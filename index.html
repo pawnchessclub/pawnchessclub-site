@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Pawn Chess Club</title>
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="assets/favicon-32.png" type="image/png" sizes="32x32" media="(prefers-color-scheme: light)">
+<link rel="icon" href="assets/favicon-32-dark.png" type="image/png" sizes="32x32" media="(prefers-color-scheme: dark)">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preload" href="assets/fonts/ABCDiatype-Bold.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+/* Built from Figma "Pawn Chess Club (Website)" / Frame 34 (1440 x 2284).
+   12-column grid: 39px margins, 24px gutters, full width (1370px content at 1440).
+   Font: ABC Diatype Bold (assets/fonts), the only weight supplied, used for all text. Tracking -0.04em as in Figma. */
+@font-face{font-family:"ABC Diatype";src:url("assets/fonts/ABCDiatype-Bold.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
+/*
+   Breakpoints: desktop 1284+ (48px) / tablet 881-1283 (32px) / xl phone 642-880 (24px, 3 cols) / sm phone <=641 (24px, 1 col).
+   (Desktop and sm phone edges set so "pawnchessclubnyc" always fits its column in ABC Diatype.)
+   Spacing tightens from tablet values to phone values at 767px, inside xl phone.
+   Email signup: posts to Mailchimp (set MAILCHIMP_FORM_ACTION, and optionally MAILCHIMP_TAGS, in the signup script).
+   While sending, the button reads "Sending…"; success replaces the email field's text; errors show under the row at 24px.
+   Screensaver: after 20s with no activity (see "Screensaver" below); any activity clears it.
+   Masthead footer: logo spans the content width inside the page margins, with the same space below it as above it; row logo, stacked logo at sm phone.
+   Services/Press/Contact stay three columns until the longest word (pawnchessclubnyc) no longer fits at 24px, then stack: 640px and below. */
+:root{color-scheme:light;--bg:#fff;--ink:#000;--muted:rgba(0,0,0,.5);--placeholder:#d9d9d9;--rule:2px solid var(--ink);--fs:48px;--margin:39px;--gutter:24px;--gap:120px;--pad-top:44px;--rule-pad:22px}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink)}
+body{font-family:"ABC Diatype",Helvetica,Arial,sans-serif;font-weight:500;font-size:var(--fs);line-height:1.1;letter-spacing:-.04em;overflow-x:clip;-webkit-font-smoothing:antialiased}
+p{margin:0}
+.intro p+p{text-indent:40px}
+/* Links: no underline. On hover, black links (Instagram, email, Subscribe button) go grey; grey links go black. */
+a{color:inherit;text-decoration:none}
+a:hover{color:var(--muted)}
+a.muted:hover{color:var(--ink)}
+/* Text selection: neon yellow. */
+::selection{background:#e5ff00;color:#000}
+a:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.page{padding-top:var(--pad-top);padding-bottom:var(--gap);padding-left:max(var(--margin),env(safe-area-inset-left,0px));padding-right:max(var(--margin),env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:var(--gap)}
+.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:var(--gutter)}
+.full{grid-column:1/-1}
+.muted{color:var(--muted)}
+.block{border-top:var(--rule);padding-block:var(--rule-pad);display:flex;flex-direction:column;gap:16px}
+.list p{overflow-wrap:break-word}
+.partners{row-gap:24px}
+.partners .list{grid-column:1/-1;grid-row:1;position:relative;z-index:1}
+/* Masthead logos hidden for now (markup kept so they can come back). */
+.masthead{display:none!important}
+.stick-zone{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:var(--gutter);row-gap:16px}
+.stick-zone>p{grid-column:1/-1;grid-row:1;position:relative;z-index:1}
+.stick-zone>.partners{grid-column:1/-1;grid-row:2;position:relative;z-index:1}
+/* Partners image: fixed dead centre of the screen, behind all text, at every size. Shows the spinning pawn
+   (cropped via CSS to the 284x244 area it moves in) by default. Hovering a partner name (mouse), or the name
+   nearest mid-screen while scrolling (touch), swaps in that partner's photo (3:4) instantly.  */
+body{background:transparent}
+.stick-zone .photo{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(438px,60vw);aspect-ratio:284/244;overflow:hidden;z-index:-1;pointer-events:none}
+.stick-zone .photo .pawn-gif{position:absolute;display:block;left:-45.07%;top:-64.34%;width:190.14%;height:auto;max-width:none}
+.stick-zone .photo .pics{display:none;position:absolute;inset:0}
+.stick-zone .photo .pics img{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover;opacity:0}
+.stick-zone .photo .pics img.on{opacity:1}
+.stick-zone .photo.has-pic{aspect-ratio:3/4}
+.stick-zone .photo.has-pic .pawn-gif{display:none}
+.stick-zone .photo.has-pic .pics{display:block}
+/* 3D pawn: shown behind the text whenever no partner photo is showing. */
+/* Live 3D pawn (pawn.html, embedded transparent and black, leaning toward the mouse) in place of the spinning GIF.
+   angle=spin&spin=24: it leans and turns slowly like a turntable (one turn every 24s), so it visibly rotates even when
+   the mouse is still (a pawn spinning on its own axis looks motionless, since it's round).
+   Scaled to the GIF's size; overflow visible so its lean isn't cropped by the box. */
+.stick-zone .photo iframe.pawn-gif{aspect-ratio:1/1;border:0;background:transparent;color-scheme:normal;transform:scale(.72)}
+.stick-zone .photo:not(.has-pic){overflow:visible}
+.cols{align-items:start}
+.cols .block{grid-column:span 4}
+.signup{border-top:var(--rule);border-bottom:var(--rule);padding-block:var(--rule-pad);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;column-gap:var(--gutter);row-gap:.25em;margin:0}
+.signup input,.signup button{font:inherit;letter-spacing:inherit;line-height:inherit;color:var(--ink);background:none;border:0;border-radius:0;padding:0;margin:0;-webkit-appearance:none;appearance:none}
+.signup input{flex:1 1 7em;min-width:7em;outline:none}
+/* Inputs clip text to their line box, which cut off descenders (g, y, p). Taller line box, pulled back in with
+   negative margins, so the row keeps exactly the same height. */
+.signup input{line-height:1.5;margin-block:-.2em}
+.signup input::placeholder{color:var(--muted);opacity:1}
+.signup button{cursor:pointer;white-space:nowrap}
+.signup button:hover:not(:disabled){color:var(--muted)}
+.signup button:disabled{color:var(--muted);cursor:default}
+.signup .label-short{display:none}
+.signup button:focus-visible{outline:2px solid var(--ink);outline-offset:4px}
+.signup .hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+/* The message floats in the existing gap under the field, so showing it never moves the logo. */
+.signup{position:relative}
+.signup-status{position:absolute;left:0;right:0;top:calc(100% + var(--rule-pad));margin:0;font-size:24px;letter-spacing:-.04em}
+.masthead{margin-bottom:0}
+.masthead svg{display:block;width:100%;height:auto}
+.masthead .logo-stack{display:none}
+/* Screensaver (after 20s idle): black screen with the stacked logo in white, dead centre, set as live type
+   (ABC Diatype Bold). Home position: "Pawn / C[pawn]ess Club". Every 0.6s the pawn cuts (no easing) to another letter
+   about as wide as an h (a, n, h, e, s, u, b), so no letter ever moves. Any activity dismisses it with a gentle fade. */
+.ss-logo{position:fixed;inset:0;z-index:150;display:flex;align-items:center;justify-content:center;background:#000;color:#fff;overflow:hidden;transition:opacity .6s ease}
+.ss-logo.is-leaving{opacity:0;pointer-events:none}
+@media(prefers-reduced-motion:reduce){.ss-logo{transition:none}}
+.ss-logo[hidden]{display:none!important}
+.logo-type{--lw:min(40vw,450px);flex:none;width:var(--lw);font:700 calc(var(--lw)*.19390)/.905 "ABC Diatype",Helvetica,Arial,sans-serif;letter-spacing:-.035em;text-align:center;white-space:nowrap}
+.logo-type .lt-line{display:block}
+/* The pawn takes a letter's place without moving anything: the letter keeps its space (made invisible) and the pawn is
+   drawn centred in that space, on the baseline. */
+.logo-type .lt-ch.is-pawn{position:relative;-webkit-text-fill-color:transparent}
+/* Ches[pawn]: nudge the pawn a hair right, away from the s (there's a word space on its other side). */
+.logo-type .lt-ch.is-pawn[data-pawn-nudge]::after{margin-left:.025em}
+.logo-type .lt-ch.is-pawn::after{content:"";position:absolute;left:calc(50% + .0175em);bottom:.268em;width:.4740em;height:.7087em;transform:translateX(-50%);background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 450 672'%3E%3Cpath d='M224.999 0C307.842 3.29864e-05 374.999 67.1573 374.999 150C374.999 177.321 367.693 202.936 354.931 224.999H374.999V299.999H306.104C311.996 389.676 334.127 455.472 410.522 487.266H413V521.574H450V671.574H0V521.574H38V487.859H37.6416C37.7613 487.811 37.8805 487.761 38 487.712V487.266H39.082C115.503 455.48 137.643 389.683 143.536 299.999H74.999V224.999H95.0674C82.3048 202.936 74.999 177.321 74.999 150C74.9991 67.1573 142.156 0 224.999 0Z'/%3E%3C/svg%3E") center/100% 100% no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 450 672'%3E%3Cpath d='M224.999 0C307.842 3.29864e-05 374.999 67.1573 374.999 150C374.999 177.321 367.693 202.936 354.931 224.999H374.999V299.999H306.104C311.996 389.676 334.127 455.472 410.522 487.266H413V521.574H450V671.574H0V521.574H38V487.859H37.6416C37.7613 487.811 37.8805 487.761 38 487.712V487.266H39.082C115.503 455.48 137.643 389.683 143.536 299.999H74.999V224.999H95.0674C82.3048 202.936 74.999 177.321 74.999 150C74.9991 67.1573 142.156 0 224.999 0Z'/%3E%3C/svg%3E") center/100% 100% no-repeat}
+/* Phones held upright: the stacked logo turned -90deg (reads bottom to top), about 72% of the screen height. */
+@media(max-width:880px) and (orientation:portrait){
+.logo-type{--lw:min(72vh,72svh,216vw);transform:rotate(-90deg)}
+}
+/* Variant "Centred": the pawn is fixed in the middle of the screen, behind all text, at every size. No sticking. */
+@media(max-width:1283px){
+:root{--fs:32px;--margin:24px;--gutter:24px;--gap:56px;--pad-top:32px}
+}
+@media(max-width:880px){
+:root{--fs:24px;--gap:40px;--rule-pad:14px}
+}
+@media(max-width:641px){
+:root{--gap:32px}
+.cols{row-gap:var(--gap)}
+.cols .block{grid-column:1/-1}
+/* Single column: short button label, kept on the right of the field. */
+.signup{flex-wrap:nowrap}
+.signup input{min-width:0;flex-basis:0}
+.signup .label-long{display:none}
+.signup .label-short{display:inline}
+.masthead .logo-row{display:none}
+.masthead .logo-stack{display:block}
+.masthead{padding:var(--gap) var(--margin)}
+}
+@media(max-width:767px){
+:root{--fs:24px;--margin:16px;--gutter:16px;--pad-top:20px}
+}
+</style>
+</head>
+<body>
+
+<main class="page">
+  <section class="intro">
+    <p>Pawn is a creative and production agency based in New York City. Founded in 2023 by Simone Robert and Isabel Münter, Pawn partners with culturally-minded institutions and brands to engage communities in new ways through events, experiences, and special projects.</p>
+    <p>Pawn Chess Club organizes pop-up chess events in New York City and beyond, designed to bring people together to play chess in a low-stakes environment welcoming both new and experienced players (in that order). <a class="muted" href="https://www.instagram.com/pawnchessclub/" target="_blank" rel="noopener">@pawnchessclub</a></p>
+  </section>
+
+  <section class="block">
+    <div class="stick-zone">
+    <p>Select partnerships</p>
+    <div class="partners grid">
+      <div class="list">
+        <p data-photo="met">The Metropolitan Museum of Art</p>
+        <p data-photo="guggenheim">Guggenheim New York</p>
+        <p data-photo="noguchi">Noguchi Museum</p>
+        <p data-photo="bottega-veneta">Bottega Veneta</p>
+        <p data-photo="notion">Notion</p>
+        <p data-photo="design-hotels">Design Hotels</p>
+        <p data-photo="hinge">Hinge</p>
+        <p data-photo="new-inc">New Inc</p>
+        <p data-photo="mcnally-jackson">McNally Jackson</p>
+      </div>
+    </div>
+    <div class="photo" id="pawn-photo" aria-hidden="true"><iframe class="pawn-gif" data-pawn src="pawn.html?embed&amp;follow&amp;angle=spin&amp;spin=24" title="" tabindex="-1" aria-hidden="true"></iframe><div class="pics"><img data-photo="met" src="assets/partner-met.jpg" alt="" width="1000" height="1333"><img data-photo="noguchi" src="assets/partner-noguchi.jpg" alt="" width="1000" height="1333"><img data-photo="guggenheim" src="assets/partner-guggenheim.jpg" alt="" width="1000" height="1333"><img data-photo="hinge" src="assets/partner-hinge.jpg" alt="" width="1000" height="1333"><img data-photo="bottega-veneta" src="assets/partner-bottega-veneta.jpg" alt="" width="1000" height="1333"><img data-photo="mcnally-jackson" src="assets/partner-mcnally-jackson.jpg" alt="" width="1000" height="1333"><img data-photo="notion" src="assets/partner-notion.jpg" alt="" width="1000" height="1333"><img data-photo="design-hotels" src="assets/partner-design-hotels.jpg" alt="" width="1000" height="1333"><img data-photo="new-inc" src="assets/partner-new-inc.jpg" alt="" width="1000" height="1333"></div></div>
+    </div>
+  </section>
+
+  <section class="cols grid">
+    <div class="block">
+      <p>Services</p>
+      <div class="list">
+        <p>Event production</p>
+        <p>Private events</p>
+        <p>Consulting and strategy</p>
+        <p>Creative direction</p>
+        <p>Content creation</p>
+      </div>
+    </div>
+    <div class="block">
+      <p>Select press</p>
+      <div class="list">
+        <p><a href="https://www.nytimes.com/2024/12/17/style/board-games-club.html" target="_blank" rel="noopener">The New York Times</a></p>
+        <p><a href="https://www.ft.com/content/95f7fdf0-6510-4623-a144-9bc393309994" target="_blank" rel="noopener">Financial Times</a></p>
+        <p><a href="https://www.theguardian.com/sport/2023/sep/13/new-york-gen-z-chess-clubs" target="_blank" rel="noopener">The Guardian</a></p>
+        <p><a href="https://fortune.com/2026/08/01/third-places-built-around-curiosity/" target="_blank" rel="noopener">Fortune Mag</a></p>
+        <p><a href="https://www.instagram.com/p/DZxmq89Fqnk/" target="_blank" rel="noopener">Perfectly Imperfect</a></p>
+      </div>
+    </div>
+    <div class="block">
+      <p>Contact</p>
+      <div class="list">
+        <p><a href="https://www.instagram.com/pawnchessclub/" target="_blank" rel="noopener">@pawnchessclub</a></p>
+        <p><a href="mailto:pawnchessclubnyc@gmail.com">pawnchessclubnyc<wbr>@gmail.com</a></p>
+      </div>
+    </div>
+  </section>
+
+  <form class="signup" id="signup" novalidate>
+    <label for="signup-email" class="hp">Email address</label>
+    <input id="signup-email" name="EMAIL" type="email" autocomplete="email" inputmode="email" placeholder="Enter your email" required>
+    <div class="hp" aria-hidden="true"><input type="text" id="signup-hp" tabindex="-1" autocomplete="off" value=""></div>
+    <button type="submit" id="signup-submit"><span class="label-long">Subscribe to our newsletter</span><span class="label-short">Subscribe</span></button>
+    <p class="signup-status muted" id="signup-status" role="status" aria-live="polite"></p>
+  </form>
+  <footer class="masthead" role="img" aria-label="Pawn Chess Club">
+    <svg class="logo-row" aria-hidden="true" focusable="false" viewBox="0 0 1886 208" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M203.379 72.1282C241.842 72.1282 257.331 92.7795 257.331 128.145V202.232H228.16V197.069C228.16 192.938 228.677 189.066 229.451 184.936C222.74 197.327 209.832 206.878 188.148 206.878C166.207 206.878 144.781 192.422 144.781 167.641C144.781 139.245 166.723 129.436 193.828 125.822L211.897 123.498C222.223 121.949 225.837 118.335 225.837 112.14C225.837 103.363 218.609 95.6196 205.187 95.6194C190.472 95.6194 181.179 103.88 179.889 117.045H147.362C149.427 90.7148 170.853 72.1282 203.379 72.1282ZM75.8936 21.5325C113.582 21.5325 141.978 37.5375 141.978 75.7424C141.977 114.98 112.291 129.951 75.8936 129.951H33.8164V202.232H0V21.5325H75.8936ZM321.426 161.703C322.458 166.35 323.491 171.512 324.266 177.449C325.556 171.512 326.589 166.35 327.88 161.703L348.531 76.2581H390.35L411.26 161.703C412.292 166.608 413.583 171.513 414.357 177.966C415.648 171.513 416.68 166.608 417.971 161.703L440.688 76.2581H470.89L433.718 202.232H394.738L372.797 116.271C372.022 112.399 370.731 106.977 369.957 100.524C369.183 106.977 367.891 112.14 366.601 116.271L344.917 202.232H304.389L265.926 76.2581H298.452L321.426 161.703ZM551.049 72.1282C578.928 72.1282 595.449 91.7469 595.449 122.724V202.232H563.956V127.37C563.956 108.784 554.921 97.1682 540.207 97.1682C524.719 97.1682 513.361 110.849 513.36 128.403V202.232H481.867V76.2581H513.36V81.9377C513.36 85.5517 513.103 89.4238 512.328 94.3284C519.298 81.6795 531.172 72.1282 551.049 72.1282ZM226.87 139.761C224.031 142.342 219.642 143.891 211.897 145.182L201.572 147.247C186.858 149.829 176.79 154.992 176.79 166.35C176.79 177.45 185.567 183.646 196.667 183.646C213.446 183.646 226.87 171.254 226.87 153.443V139.761ZM33.8164 101.298H75.8936C97.5773 101.298 107.129 91.4889 107.129 75.7424C107.129 59.9958 98.0937 50.1858 75.8936 50.1858H33.8164V101.298Z" fill="black"/>
+<path d="M744.833 14.7129C788.975 14.7129 820.726 40.0109 825.373 82.8623H790.266C786.91 59.3716 771.421 43.3672 744.833 43.3672C712.824 43.3673 689.849 67.8901 689.849 108.418C689.849 150.495 712.565 176.052 744.059 176.052C770.905 176.052 788.717 158.756 792.331 134.749H826.147C821.759 176.568 791.557 204.705 743.026 204.705C689.333 204.705 655 169.856 655 108.418C655 50.3365 693.721 14.713 744.833 14.7129ZM1036.64 69.9551C1075.1 69.9551 1097.3 96.8022 1097.3 137.847V144.816H1005.67C1005.92 164.693 1018.57 179.924 1037.67 179.924C1051.36 179.924 1062.46 172.179 1064.52 159.015H1096.53C1093.95 184.828 1071.75 204.705 1037.67 204.705C999.986 204.705 973.398 180.44 973.397 136.814C973.397 97.0607 999.986 69.9551 1036.64 69.9551ZM1162.05 69.9551C1195.86 69.9551 1217.03 87.5094 1217.81 113.84H1186.31C1185.28 101.449 1176.25 93.4463 1162.05 93.4463C1150.43 93.4463 1141.4 98.093 1141.4 107.128C1141.4 114.614 1146.3 118.486 1162.31 121.584L1177.54 124.682C1202.32 129.586 1218.58 140.944 1218.58 163.145C1218.58 187.152 1197.67 204.705 1165.15 204.705C1129.52 204.705 1107.58 186.118 1105.51 156.69H1137.52C1138.3 171.663 1147.59 181.214 1164.37 181.214C1178.57 181.214 1187.6 174.502 1187.6 164.951C1187.6 156.433 1180.38 152.561 1166.95 149.979L1151.72 146.882C1125.39 141.719 1110.42 129.327 1110.42 108.418C1110.42 86.4762 1131.07 69.9551 1162.05 69.9551ZM1283.37 69.9551C1317.19 69.9551 1338.36 87.5094 1339.13 113.84H1307.64C1306.61 101.449 1297.57 93.4463 1283.37 93.4463C1271.76 93.4464 1262.72 98.0931 1262.72 107.128C1262.72 114.614 1267.63 118.486 1283.63 121.584L1298.86 124.682C1323.64 129.586 1339.91 140.945 1339.91 163.145C1339.91 187.152 1319 204.705 1286.47 204.705C1250.85 204.705 1228.91 186.118 1226.84 156.69H1258.85C1259.62 171.663 1268.92 181.214 1285.7 181.214C1299.9 181.214 1308.93 174.502 1308.93 164.951C1308.93 156.433 1301.7 152.561 1288.28 149.979L1273.05 146.882C1246.72 141.719 1231.75 129.327 1231.75 108.418C1231.75 86.4763 1252.4 69.9552 1283.37 69.9551ZM897.685 0C922.231 0 942.129 19.8995 942.129 44.4463C942.129 52.5423 939.964 60.1323 936.182 66.6699H942.129V88.8926H921.865C923.622 115.635 930.251 135.211 953.24 144.562V155.555H964.352V200H831.019V155.555H842.129V144.562C865.118 135.211 871.748 115.635 873.505 88.8926H853.24V66.6699H859.188C855.406 60.1322 853.24 52.5424 853.24 44.4463C853.24 19.8996 873.139 0.000122686 897.685 0ZM1036.38 93.4463C1019.35 93.4463 1007.21 105.579 1005.41 122.1H1065.04C1064.52 105.063 1053.42 93.4464 1036.38 93.4463Z" fill="black"/>
+<path d="M1467.03 207.025C1515.56 207.025 1545.76 178.887 1550.15 137.068H1516.33C1512.72 161.075 1494.91 178.371 1468.06 178.371C1436.57 178.371 1413.85 152.815 1413.85 110.738C1413.85 70.2096 1436.82 45.6861 1468.83 45.6861C1495.42 45.6861 1510.91 61.691 1514.27 85.1818H1549.37C1544.73 42.3304 1512.98 17.0325 1468.83 17.0325C1417.72 17.0325 1379 52.656 1379 110.738C1379 172.175 1413.33 207.025 1467.03 207.025Z" fill="black"/>
+<path d="M1565.26 21.679V202.378H1596.75V21.679H1565.26Z" fill="black"/>
+<path d="M1664.93 207.025C1685.84 207.025 1696.94 197.215 1703.39 185.082C1702.61 188.955 1702.1 193.343 1702.1 197.215V202.378H1733.33V76.405H1701.84V151.266C1701.84 169.852 1690.48 181.727 1674.48 181.727C1659.25 181.727 1651.5 169.078 1651.5 151.524V76.405H1619.75V156.429C1619.75 189.729 1639.63 207.025 1664.93 207.025Z" fill="black"/>
+<path d="M1828.48 207.025C1861.01 207.025 1885.02 182.243 1885.02 139.908C1885.02 97.8307 1858.43 72.2747 1827.97 72.2747C1808.61 72.2747 1795.96 81.3096 1787.95 94.4749C1788.47 90.3446 1788.99 86.4725 1788.99 82.0841V21.679H1757.49V202.378H1788.99V197.215C1788.99 193.085 1788.73 189.987 1787.95 185.082C1794.67 197.473 1807.31 207.025 1828.48 207.025ZM1819.96 182.243C1800.86 182.243 1787.18 164.947 1787.18 139.908C1787.18 114.61 1800.86 97.3145 1819.96 97.3145C1839.32 97.3145 1853.01 114.61 1853.01 139.908C1853.01 164.947 1839.32 182.243 1819.96 182.243Z" fill="black"/>
+</svg>
+    <svg class="logo-stack" aria-hidden="true" focusable="false" viewBox="0 0 1321 417" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M634.746 415.731C599.392 415.731 577.616 397.286 575.567 368.08H607.334C608.103 382.939 617.325 392.418 633.978 392.418C648.068 392.418 657.035 385.757 657.035 376.278C657.035 367.824 649.861 363.981 636.54 361.419L621.424 358.345C595.293 353.221 580.434 340.924 580.434 320.173C580.434 298.397 600.929 282.001 631.672 282.001C665.233 282.001 686.24 299.422 687.009 325.553H655.754C654.729 313.256 645.762 305.314 631.672 305.314C620.144 305.314 611.177 309.925 611.177 318.892C611.177 326.321 616.045 330.164 631.928 333.238L647.043 336.313C671.637 341.18 687.777 352.453 687.777 374.485C687.777 398.31 667.026 415.731 634.746 415.731Z" fill="black"/>
+<path d="M514.338 415.731C478.984 415.731 457.208 397.286 455.158 368.08H486.926C487.694 382.939 496.917 392.418 513.569 392.418C527.66 392.418 536.626 385.757 536.626 376.278C536.626 367.824 529.453 363.981 516.131 361.419L501.016 358.345C474.885 353.221 460.026 340.924 460.026 320.173C460.026 298.397 480.521 282.001 511.264 282.001C544.824 282.001 565.832 299.422 566.6 325.553H535.345C534.321 313.256 525.354 305.314 511.264 305.314C499.735 305.314 490.769 309.925 490.769 318.892C490.769 326.321 495.636 330.164 511.52 333.238L526.635 336.313C551.229 341.18 567.369 352.453 567.369 374.485C567.369 398.31 546.618 415.731 514.338 415.731Z" fill="black"/>
+<path d="M387.831 415.731C350.428 415.731 324.04 391.649 324.04 348.354C324.04 308.901 350.428 282.001 386.806 282.001C424.978 282.001 447.01 308.644 447.01 349.378V356.295H356.064C356.32 376.022 368.873 391.137 387.831 391.137C401.409 391.137 412.425 383.451 414.475 370.386H446.242C443.68 396.005 421.648 415.731 387.831 415.731ZM355.807 333.751H414.987C414.475 316.842 403.458 305.314 386.55 305.314C369.642 305.314 357.601 317.355 355.807 333.751Z" fill="black"/>
+<path d="M226.799 411.12H195.544V231.788H226.799V291.736C226.799 295.323 226.543 299.165 225.774 304.033C232.691 291.48 244.476 282.001 264.202 282.001C291.871 282.001 308.267 301.471 308.267 332.214V411.12H277.012V336.825C277.012 318.38 268.045 306.851 253.442 306.851C238.071 306.851 226.799 320.429 226.799 337.85V411.12Z" fill="black"/>
+<path d="M98.0542 415.731C44.7671 415.731 10.6941 381.146 10.6941 320.173C10.6941 262.531 49.1223 227.177 99.8476 227.177C143.656 227.177 175.167 252.283 179.778 294.81H144.937C141.606 271.497 126.235 255.614 99.8476 255.614C68.0802 255.614 45.2795 279.951 45.2795 320.173C45.2795 361.932 67.824 387.294 99.079 387.294C125.723 387.294 143.4 370.13 146.986 346.304H180.547C176.192 387.807 146.218 415.731 98.0542 415.731Z" fill="black"/>
+<path d="M1255.27 415.241C1234.27 415.241 1221.71 405.762 1215.05 393.465C1215.82 398.332 1216.08 401.406 1216.08 405.505V410.629H1184.82V231.297H1216.08V291.246C1216.08 295.601 1215.57 299.444 1215.05 303.543C1223 290.477 1235.55 281.51 1254.76 281.51C1284.99 281.51 1311.38 306.873 1311.38 348.632C1311.38 390.646 1287.55 415.241 1255.27 415.241ZM1246.82 390.647C1266.03 390.647 1279.61 373.482 1279.61 348.632C1279.61 323.525 1266.03 306.361 1246.82 306.361C1227.86 306.361 1214.28 323.525 1214.28 348.632C1214.28 373.482 1227.86 390.647 1246.82 390.647Z" fill="black"/>
+<path d="M1092.96 415.241C1067.85 415.241 1048.12 398.076 1048.12 365.028V285.609H1079.63V360.16C1079.63 377.581 1087.32 390.134 1102.43 390.134C1118.32 390.134 1129.59 378.349 1129.59 359.904V285.609H1160.85V410.629H1129.85V405.505C1129.85 401.663 1130.36 397.307 1131.13 393.465C1124.72 405.505 1113.71 415.241 1092.96 415.241Z" fill="black"/>
+<path d="M818.827 415.241C765.539 415.241 731.466 380.655 731.466 319.683C731.466 262.04 769.895 226.686 820.62 226.686C864.428 226.686 895.939 251.793 900.551 294.32H865.709C862.378 271.007 847.007 255.123 820.62 255.123C788.853 255.123 766.052 279.461 766.052 319.683C766.052 361.441 788.596 386.804 819.851 386.804C846.495 386.804 864.172 369.639 867.758 345.814H901.319C896.964 387.316 866.99 415.241 818.827 415.241Z" fill="black"/>
+<path d="M1007.81 269.911C1007.81 292.262 989.69 310.382 967.338 310.382C944.986 310.382 926.867 292.262 926.867 269.911C926.867 247.559 944.986 229.439 967.338 229.439C989.69 229.439 1007.81 247.559 1007.81 269.911Z" fill="black"/>
+<path d="M906.631 370.434H1028.04V410.905H906.631V370.434Z" fill="black"/>
+<path d="M926.866 290.146H1007.81V310.381H926.866V290.146Z" fill="black"/>
+<path d="M988.824 290.146C988.824 324.85 991.558 350.347 1017.93 361.072V371.088H967.338V290.146H988.824ZM945.852 290.146C945.852 324.85 943.117 350.347 916.749 361.072V371.088H967.338V290.146H945.852Z" fill-rule="evenodd" clip-rule="evenodd" fill="black"/>
+<path d="M876.783 179.332H845.528V54.3119H876.783V59.948C876.783 63.5347 876.527 67.3775 875.759 72.2451C882.676 59.6919 894.46 50.2129 914.187 50.2129C941.855 50.2129 958.251 69.6832 958.251 100.426V179.332H926.996V105.037C926.996 86.5916 918.03 75.0631 903.427 75.0631C888.056 75.0631 876.783 88.6411 876.783 106.062V179.332Z" fill="black"/>
+<path d="M709.615 179.332H669.393L631.221 54.3119H663.501L686.302 139.11C687.326 143.722 688.351 148.845 689.12 154.738C690.401 148.845 691.425 143.722 692.706 139.11L713.201 54.3119H754.704L775.455 139.11C776.48 143.978 777.761 148.845 778.529 155.25C779.81 148.845 780.835 143.978 782.116 139.11L804.66 54.3119H834.634L797.743 179.332H759.059L737.283 94.0211C736.514 90.1782 735.233 84.7983 734.465 78.3936C733.696 84.7983 732.415 89.922 731.134 94.0211L709.615 179.332Z" fill="black"/>
+<path d="M554.032 183.943C532.256 183.943 510.993 169.597 510.993 145.002C510.993 116.822 532.769 107.087 559.669 103.5L577.602 101.194C587.849 99.6572 591.436 96.0706 591.436 89.9221C591.436 81.2117 584.263 73.526 570.941 73.526C556.338 73.526 547.115 81.724 545.834 94.7896H513.555C515.604 68.6584 536.868 50.2129 569.148 50.2129C607.32 50.2129 622.691 70.7079 622.691 105.806V179.332H593.742V174.208C593.742 170.109 594.254 166.266 595.023 162.167C588.362 174.464 575.552 183.943 554.032 183.943ZM562.487 160.886C579.139 160.886 592.461 148.589 592.461 130.912V117.334C589.643 119.896 585.287 121.433 577.602 122.714L567.354 124.764C552.751 127.326 542.76 132.449 542.76 143.722C542.76 154.738 551.471 160.886 562.487 160.886Z" fill="black"/>
+<path d="M400.868 179.332H367.307V0H442.627C480.03 0 508.211 15.8837 508.211 53.7995C508.211 92.7401 478.749 107.599 442.627 107.599H400.868V179.332ZM400.868 28.4369V79.1621H442.627C464.146 79.1621 473.625 69.427 473.625 53.7995C473.625 38.172 464.659 28.4369 442.627 28.4369H400.868Z" fill="black"/>
+</svg>
+  </footer>
+</main>
+
+<script>
+{
+  // Partner photos replace the spinning pawn: mouse users see a partner's photo while hovering its name; touch users
+  // get the name nearest the middle of the screen as they scroll. Names without data-photo have no photo (pawn stays).
+  const photo = document.getElementById('pawn-photo');
+  const list = document.querySelector('.partners .list');
+  const names = [...list.querySelectorAll('p')];
+  const pics = [...photo.querySelectorAll('.pics img')];
+  let current = null;
+  const show = key => {
+    key = key || null;
+    if (key === current) return;
+    current = key;
+    photo.classList.toggle('has-pic', !!key);
+    pics.forEach(p => p.classList.toggle('on', p.dataset.photo === key));
+  };
+  const canHover = matchMedia('(hover: hover) and (pointer: fine)');
+
+  // Desktop only (1284px+, the desktop breakpoint): a name's photo shows only while the mouse is on the left half of the
+  // screen. Tablet widths and below: anywhere on the name's line.
+  const desktop = matchMedia('(min-width: 1284px)');
+  list.addEventListener('mousemove', (e) => {
+    if (!canHover.matches) return;
+    if (desktop.matches && e.clientX >= innerWidth / 2) { show(null); return; }
+    const n = e.target.closest('p');
+    show(n && list.contains(n) ? n.dataset.photo : null);
+  });
+  list.addEventListener('mouseleave', () => { if (canHover.matches) show(null); });
+
+  let queued = false;
+  const fromScroll = () => {
+    queued = false;
+    if (canHover.matches) return;
+    const mid = innerHeight / 2;
+    const box = list.getBoundingClientRect();
+    if (mid < box.top || mid > box.bottom) { show(null); return; }
+    let best = null, bestDist = Infinity;
+    names.forEach(n => {
+      const r = n.getBoundingClientRect();
+      const d = Math.abs((r.top + r.bottom) / 2 - mid);
+      if (d < bestDist) { bestDist = d; best = n.dataset.photo || null; }
+    });
+    show(best);
+  };
+  const queue = () => { if (!queued) { queued = true; requestAnimationFrame(fromScroll); } };
+  addEventListener('scroll', queue, { passive: true });
+  addEventListener('resize', queue);
+  if (canHover.addEventListener) canHover.addEventListener('change', () => { show(null); queue(); });
+  queue();
+}
+</script>
+<script>
+{
+  // The 3D pawn sits behind the text and ignores the mouse, so pass it the pointer position (relative to its centre)
+  // and the window size; it leans toward the pointer and eases back to centre when the mouse leaves the page.
+  const send = (e) => {
+    for (const f of document.querySelectorAll('iframe[data-pawn]')) {
+      const r = f.getBoundingClientRect();
+      f.contentWindow?.postMessage({ type: 'pawn-pointer', x: e ? e.clientX - (r.left + r.width / 2) : 0, y: e ? e.clientY - (r.top + r.height / 2) : 0, w: innerWidth, h: innerHeight }, '*');
+    }
+  };
+  addEventListener('mousemove', send, { passive: true });
+  document.documentElement.addEventListener('mouseleave', () => send(null));
+}
+</script>
+<script>
+{
+  // Google Analytics 4. Paste the Measurement ID (looks like G-XXXXXXXXXX) between the quotes.
+  // Nothing loads while it's empty. A successful newsletter signup is sent as a "sign_up" event.
+  const GA_MEASUREMENT_ID = 'G-Y08NSLGZYR';
+  if (GA_MEASUREMENT_ID) {
+    window.dataLayer = window.dataLayer || [];
+    window.gtag = function () { window.dataLayer.push(arguments); };
+    window.gtag('js', new Date());
+    window.gtag('config', GA_MEASUREMENT_ID);
+    const tag = document.createElement('script');
+    tag.async = true;
+    tag.src = 'https://www.googletagmanager.com/gtag/js?id=' + encodeURIComponent(GA_MEASUREMENT_ID);
+    document.head.appendChild(tag);
+  }
+}
+</script>
+<div class="ss-logo" id="ss-logo" aria-hidden="true" hidden>
+<div class="logo-type" aria-hidden="true">
+  <span class="lt-line"><span class="lt-ch">P</span><span class="lt-ch">a</span><span class="lt-ch">w</span><span class="lt-ch">n</span></span>
+  <span class="lt-line"><span class="lt-ch">C</span><span class="lt-ch">h</span><span class="lt-ch">e</span><span class="lt-ch" data-no-pawn>s</span><span class="lt-ch" data-pawn-nudge>s</span> <span class="lt-ch">C</span><span class="lt-ch">l</span><span class="lt-ch">u</span><span class="lt-ch">b</span></span>
+</div>
+</div>
+<script>
+{
+  // Screensaver: after 20s with no activity, show the stacked logo in white on black, with the pawn in place of the h in
+  // "Chess". Every 0.6s it cuts (no easing) to a different letter that is about as wide as an h, so nothing shifts.
+  // Any activity dismisses it with a 0.6s fade and restarts the timer. Reduced-motion visitors get a still logo.
+  const IDLE_MS = 20000, FADE_MS = 600, JUMP_MS = 600;
+  const SWAPPABLE = 'anhesub';   // letters within ~6-11% of an h's width; P, w, C and l are too wide or narrow
+  const layer = document.getElementById('ss-logo');
+  const letters = [...layer.querySelectorAll('.lt-ch')];
+  // data-no-pawn opts a letter out: the first s in "Chess" (Che♟s) looks too tight; Ches♟ is fine.
+  const spots = letters.filter(el => SWAPPABLE.includes(el.textContent) && !el.hasAttribute('data-no-pawn'));
+  const home = spots.find(el => el.textContent === 'h');
+  let idleTimer = null, fadeTimer = null, jumpTimer = null, active = false, at = null;
+  const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const placePawn = el => {
+    if (at) at.classList.remove('is-pawn');
+    at = el;
+    el.classList.add('is-pawn');
+  };
+  const jump = () => {
+    let el;
+    do { el = spots[Math.floor(Math.random() * spots.length)]; } while (el === at);
+    placePawn(el);
+  };
+
+  const start = () => {
+    active = true;
+    clearTimeout(fadeTimer);
+    placePawn(home);
+    layer.classList.remove('is-leaving');
+    layer.hidden = false;
+    clearInterval(jumpTimer);
+    if (!reduceMotion()) jumpTimer = setInterval(jump, JUMP_MS);
+  };
+  const wake = () => {
+    if (active) {
+      active = false;
+      clearInterval(jumpTimer); jumpTimer = null;
+      layer.classList.add('is-leaving');
+      clearTimeout(fadeTimer);
+      fadeTimer = setTimeout(() => { layer.hidden = true; layer.classList.remove('is-leaving'); placePawn(home); }, reduceMotion() ? 0 : FADE_MS);
+    }
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(start, IDLE_MS);
+  };
+  ['mousemove', 'pointerdown', 'keydown', 'wheel', 'touchstart', 'scroll'].forEach(type =>
+    addEventListener(type, wake, { passive: true })
+  );
+  wake();
+}
+</script>
+<script>
+{
+  // Paste the form "action" URL from Mailchimp's embedded form code between the quotes, e.g.
+  // 'https://pawnchessclub.us21.list-manage.com/subscribe/post?u=abc123&id=def456&f_id=00a1b2'
+  const MAILCHIMP_FORM_ACTION = 'https://gmail.us8.list-manage.com/subscribe/post?u=c50b8d386a3c64d5694daa22b&id=8e4c26f21c&f_id=00b4cee2f0';
+  // Optional: the tag ID from the embedded form code (<input type="hidden" name="tags" value="1234567">).
+  // Every signup from this site gets that tag. Leave empty for no tag.
+  const MAILCHIMP_TAGS = '';
+
+  const form = document.getElementById('signup');
+  const email = document.getElementById('signup-email');
+  const honeypot = document.getElementById('signup-hp');
+  const button = document.getElementById('signup-submit');
+  const status = document.getElementById('signup-status');
+
+  const say = text => { status.textContent = text; };
+  // Mailchimp's messages can contain HTML and a "0 - " prefix; show plain text only.
+  // Mailchimp's messages are long and vary; map them to short lines that fit in one line under the field.
+  const friendly = msg => {
+    const m = (new DOMParser().parseFromString(String(msg || ''), 'text/html').body.textContent || '').toLowerCase();
+    if (m.includes('already subscribed')) return 'You’re already on the list.';
+    if (m.includes('too many')) return 'Too many tries. Wait a bit.';
+    if (m.includes('email') && (m.includes('invalid') || m.includes('valid') || m.includes('domain'))) return 'Please enter a valid email.';
+    return 'Something went wrong.';
+  };
+
+  const send = address => new Promise((resolve, reject) => {
+    const url = new URL(MAILCHIMP_FORM_ACTION.replace('/subscribe/post?', '/subscribe/post-json?'));
+    const cb = 'mcCallback' + Date.now();
+    const script = document.createElement('script');
+    const done = () => { clearTimeout(timer); delete window[cb]; script.remove(); };
+    const timer = setTimeout(() => { done(); reject(new Error('timeout')); }, 10000);
+    window[cb] = data => { done(); resolve(data); };
+    url.searchParams.set('EMAIL', address);
+    if (MAILCHIMP_TAGS) url.searchParams.set('tags', MAILCHIMP_TAGS);
+    // Mailchimp's own bot trap: a hidden field named b_<u>_<id> that must be empty.
+    url.searchParams.set('b_' + url.searchParams.get('u') + '_' + url.searchParams.get('id'), honeypot.value);
+    url.searchParams.set('c', cb);
+    script.src = url.toString();
+    script.onerror = () => { done(); reject(new Error('network')); };
+    document.head.appendChild(script);
+  });
+
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const address = email.value.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) { say('Please enter a valid email.'); email.focus(); return; }
+    if (!MAILCHIMP_FORM_ACTION) { say('Signup isn’t connected yet.'); return; }
+    const label = button.innerHTML;
+    button.disabled = true; button.textContent = 'Sending…'; say('');
+    try {
+      const res = await send(address);
+      if (res && res.result === 'success') {
+        email.value = '';
+        email.placeholder = 'Thanks! You’re on the list';
+        if (typeof window.gtag === 'function') window.gtag('event', 'sign_up', { method: 'newsletter' });
+        say('');
+      } else {
+        say(friendly(res && res.msg));
+      }
+    } catch (err) {
+      say('Couldn’t connect. Try again.');
+    } finally {
+      button.disabled = false; button.innerHTML = label;
+    }
+  });
+  email.addEventListener('input', () => { if (status.textContent) say(''); });
+}
+</script>
+</body>
+</html>
