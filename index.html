@@ -82,7 +82,15 @@ body{background:transparent}
 .stick-zone .photo iframe.pawn-gif{aspect-ratio:1/1;border:0;background:transparent;color-scheme:normal;transform:scale(.72)}
 .stick-zone .photo:not(.has-pic){overflow:visible}
 .cols{align-items:start}
-.cols .block{grid-column:span 4}
+.cols .block{grid-column:span 4;grid-row:1}
+.cols .block:nth-child(1){grid-column:1/span 4}.cols .block:nth-child(2){grid-column:5/span 4}.cols .block:nth-child(3){grid-column:9/span 4}
+/* Supported by. Desktop: sits in the Contact column's grid cell, pinned to the bottom of the row (above the same padding
+   the columns have), so its baseline matches the last line of the longest list. Below desktop (1283px and down, where
+   type drops from 48px to 32px) it moves to its own line under the three columns, flush left, one empty line below
+   the lists. The logo hangs off the end of the line, centred on the capitals, and takes no space in the layout. */
+.cols .supported{grid-column:9/span 4;grid-row:1;align-self:end;padding-bottom:var(--rule-pad);white-space:nowrap}
+.supported span{position:relative}
+.supported img{position:absolute;left:100%;top:50%;height:2.2em;width:auto;margin-left:.3em;transform:translateY(-50%);pointer-events:none}
 .signup{border-top:var(--rule);border-bottom:var(--rule);padding-block:var(--rule-pad);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;column-gap:var(--gutter);row-gap:.25em;margin:0}
 .signup input,.signup button{font:inherit;letter-spacing:inherit;line-height:inherit;color:var(--ink);background:none;border:0;border-radius:0;padding:0;margin:0;-webkit-appearance:none;appearance:none}
 .signup input{flex:1 1 7em;min-width:7em;outline:none}
@@ -128,6 +136,7 @@ body{background:transparent}
 /* Variant "Centred": the pawn is fixed in the middle of the screen, behind all text, at every size. No sticking. */
 @media(max-width:1283px){
 :root{--fs:32px;--margin:24px;--gutter:24px;--gap:56px;--pad-top:32px}
+.cols .supported{grid-column:1/-1;grid-row:auto;align-self:auto;padding-bottom:0;margin-top:calc(1.1em - var(--rule-pad))}
 }
 @media(max-width:880px){
 :root{--fs:24px;--gap:40px;--rule-pad:14px}
@@ -135,7 +144,8 @@ body{background:transparent}
 @media(max-width:641px){
 :root{--gap:32px}
 .cols{row-gap:var(--gap)}
-.cols .block{grid-column:1/-1}
+.cols .block,.cols .block:nth-child(n){grid-column:1/-1;grid-row:auto}
+.cols .supported{margin-top:calc(1.1em - var(--rule-pad) - var(--gap))}
 /* Single column: short button label, kept on the right of the field. */
 .signup{flex-wrap:nowrap}
 .signup input{min-width:0;flex-basis:0}
@@ -199,13 +209,14 @@ body{background:transparent}
         <p><a href="https://www.instagram.com/p/DZxmq89Fqnk/" target="_blank" rel="noopener">Perfectly Imperfect</a></p>
       </div>
     </div>
-    <div class="block">
+    <div class="block contact">
       <p>Contact</p>
       <div class="list">
         <p><a href="https://www.instagram.com/pawnchessclub/" target="_blank" rel="noopener">@pawnchessclub</a></p>
         <p><a href="mailto:pawnchessclubnyc@gmail.com">pawnchessclubnyc<wbr>@gmail.com</a></p>
       </div>
     </div>
+    <p class="supported"><span>Supported by<img src="assets/hinge-one-more-hour.png" alt="Hinge One More Hour"></span></p>
   </section>
 
   <form class="signup" id="signup" novalidate>
