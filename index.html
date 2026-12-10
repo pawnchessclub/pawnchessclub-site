@@ -90,6 +90,10 @@ body{background:transparent}
    negative margins, so the row keeps exactly the same height. */
 .signup input{line-height:1.5;margin-block:-.2em}
 .signup input::placeholder{color:var(--muted);opacity:1}
+/* Phones paint autofilled fields light blue (and flash taps grey); keep the field plain white. */
+.signup input:-webkit-autofill,.signup input:-webkit-autofill:hover,.signup input:-webkit-autofill:focus{-webkit-box-shadow:0 0 0 1000px var(--paper,#fff) inset;box-shadow:0 0 0 1000px var(--paper,#fff) inset;-webkit-text-fill-color:var(--ink);caret-color:var(--ink);transition:background-color 99999s}
+.signup input:autofill{background:transparent}
+.signup input,.signup button,a{-webkit-tap-highlight-color:transparent}
 .signup button{cursor:pointer;white-space:nowrap}
 .signup button:hover:not(:disabled){color:var(--muted)}
 .signup button:disabled{color:var(--muted);cursor:default}
