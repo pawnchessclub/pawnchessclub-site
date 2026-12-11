@@ -46,7 +46,7 @@ p{margin:0}
    upside down (mirrored top to bottom) on hover, no easing; Partners, Press and Contact indent instead (see "Hover indent"). */
 a{color:inherit;text-decoration:none}
 a:hover{color:var(--muted)}
-.intro a{display:inline-block}
+.intro a{display:inline-block;text-indent:0}   /* inline-blocks inherit the paragraph's 40px indent; cancel it */
 .intro a:hover,.intro a.muted:hover{color:var(--muted)}
 /* Flip around the middle of the lowercase letters (baseline .875em from the top, x-height .488em), so the mirrored
    text keeps the same x-height band and the tall letters hang below like descenders. */
