@@ -42,10 +42,15 @@ html,body{margin:0;background:var(--bg);color:var(--ink)}
 body{font-family:"ABC Diatype",Helvetica,Arial,sans-serif;font-weight:500;font-size:var(--fs);line-height:1.1;letter-spacing:-.04em;overflow-x:clip;-webkit-font-smoothing:antialiased}
 p{margin:0}
 .intro p+p{text-indent:40px}
-/* Links: no underline. On hover, black links (Instagram, email, Subscribe button) go grey; grey links go black. */
+/* Links: no underline, and no colour change on hover. The bio's @pawnchessclub link and the Subscribe button flip
+   upside down (mirrored top to bottom) on hover, no easing; Partners, Press and Contact indent instead (see "Hover indent"). */
 a{color:inherit;text-decoration:none}
 a:hover{color:var(--muted)}
-a.muted:hover{color:var(--ink)}
+.intro a{display:inline-block}
+.intro a:hover,.intro a.muted:hover{color:var(--muted)}
+/* Flip around the middle of the lowercase letters (baseline .875em from the top, x-height .488em), so the mirrored
+   text keeps the same x-height band and the tall letters hang below like descenders. */
+@media(hover:hover) and (pointer:fine){.intro a:hover,.signup button:hover:not(:disabled){transform:scaleY(-1);transform-origin:50% .631em}}
 /* Text selection: neon yellow. */
 ::selection{background:#e5ff00;color:#000}
 a:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
@@ -56,6 +61,13 @@ a:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 .block{border-top:var(--rule);padding-block:var(--rule-pad);display:flex;flex-direction:column;gap:16px}
 .list p{overflow-wrap:break-word}
 .partners{row-gap:24px}
+/* Hover indent: the hovered line in Partners, Select press and Contact moves in 40px (same as the bio's paragraph indent),
+   with no easing. Partners follow the photo: the name whose photo is showing is indented (set by the photo script, so it
+   also follows the desktop left-half rule and, on touch screens, the name nearest mid-screen). */
+.partners .list p.is-on{padding-left:40px}
+.cols .list a:hover{color:inherit}
+@media(hover:hover) and (pointer:fine){.cols .list p:has(> a:hover){padding-left:40px}}
+.cols .list p:has(> a:focus-visible){padding-left:40px}
 .partners .list{grid-column:1/-1;grid-row:1;position:relative;z-index:1}
 /* Masthead logos hidden for now (markup kept so they can come back). */
 .masthead{display:none!important}
@@ -103,7 +115,6 @@ body{background:transparent}
 .signup input:autofill{background:transparent}
 .signup input,.signup button,a{-webkit-tap-highlight-color:transparent}
 .signup button{cursor:pointer;white-space:nowrap}
-.signup button:hover:not(:disabled){color:var(--muted)}
 .signup button:disabled{color:var(--muted);cursor:default}
 .signup .label-short{display:none}
 .signup button:focus-visible{outline:2px solid var(--ink);outline-offset:4px}
@@ -271,6 +282,7 @@ body{background:transparent}
     current = key;
     photo.classList.toggle('has-pic', !!key);
     pics.forEach(p => p.classList.toggle('on', p.dataset.photo === key));
+    names.forEach(n => n.classList.toggle('is-on', !!key && n.dataset.photo === key));
   };
   const canHover = matchMedia('(hover: hover) and (pointer: fine)');
 
